@@ -8,7 +8,8 @@ export const metadata: Metadata = {
   title: 'Receptionist Operations Dashboard | Maya Hospital & Multi Speciality Centre',
   description: 'Central operational console for Maya Hospital reception: doctor schedules, patient check-ins, appointment tracking, admissions, billing, and communication.',
   icons: {
-    icon: '/Purple Caduceus Laurel Monogram.png',
+    icon: '/favicon.png',
+    apple: '/apple-touch-icon.png',
   },
 };
 
