@@ -1,0 +1,47 @@
+.excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--slate-600);
+  font-family: var(--font-alt);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--navy-800);
+  font-family: var(--font-alt);
+  font-size: 14px;
+  font-weight: 400;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.phone:hover {
+  color: var(--blue-700);
+  text-decoration: underline;
+}
+
+.message {
+  margin-bottom: 24px;
+  padding: 22px 24px;
+  border-radius: var(--radius-panel);
+  background: var(--grad-soft);
+  color: var(--navy-900);
+  font-family: var(--font-alt);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+@media (max-width: 900px) {
+  .excerpt {
+    max-width: 60%;
+    text-align: right;
+  }
+}

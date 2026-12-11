@@ -1,0 +1,145 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 32px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-height: 224px;
+  padding: 28px;
+  border-radius: var(--radius-card);
+  background: linear-gradient(111deg, #f7fbff 0%, #e5f2ff 89%);
+}
+
+.top {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 24px;
+}
+
+.portrait {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+  background: var(--white);
+  color: var(--navy-800);
+  font-family: var(--font-brand);
+  font-size: 24px;
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 3px;
+}
+
+.name {
+  color: var(--navy-800);
+  font-size: 22px;
+}
+
+.dept {
+  color: var(--slate-600);
+  font-family: var(--font-alt);
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: minmax(0, 322fr) minmax(0, 182fr) minmax(0, 170fr);
+  gap: 16px;
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--slate-600);
+  font-family: var(--font-alt);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.facts dd {
+  margin: 8px 0 0;
+  color: var(--navy-900);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.hours {
+  font-size: 17px;
+}
+
+.fee {
+  font-size: 24px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.count {
+  font-size: 16px;
+}
+
+.back {
+  align-self: flex-start;
+  margin-top: -12px;
+}
+
+@media (max-width: 1280px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .card {
+    gap: 22px;
+    padding: 22px 20px;
+    border-radius: var(--radius-panel);
+  }
+
+  .top {
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .top > :last-child {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .portrait {
+    width: 56px;
+    height: 56px;
+    border-radius: 14px;
+    font-size: 19px;
+  }
+
+  .name {
+    font-size: 19px;
+  }
+
+  .facts {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .facts > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .fee {
+    font-size: 20px;
+  }
+}

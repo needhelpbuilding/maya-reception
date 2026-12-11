@@ -1,0 +1,119 @@
+/* Field look matches the search and date filters; the open list is the
+   shared Maya dropdown card. */
+.root {
+  position: relative;
+  height: 48px;
+  min-width: 0;
+  border-radius: var(--radius-control);
+  background: var(--grad-soft);
+}
+
+.root:focus-within {
+  box-shadow: inset 0 0 0 2px var(--blue-300);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  padding: 0 18px 0 16px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--slate-600);
+  font-family: var(--font-alt);
+  font-size: 15px;
+  font-weight: 400;
+  text-align: left;
+  outline: none;
+}
+
+.root[data-variant="form"] .button {
+  color: var(--navy-900);
+}
+
+.value {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chevron {
+  transition: transform 160ms ease;
+}
+
+.button[aria-expanded="true"] .chevron {
+  transform: rotate(180deg);
+}
+
+.list {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: 0;
+  z-index: 40;
+  min-width: 220px;
+  max-height: 320px;
+  margin: 0;
+  padding: 10px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--line-200);
+  border-radius: var(--radius-control);
+  background: var(--white);
+  box-shadow: var(--shadow-pop);
+  outline: none;
+  animation: listIn 220ms var(--ease-out);
+}
+
+.list[hidden] {
+  display: none;
+}
+
+@keyframes listIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--navy-900);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.option[data-active] {
+  background: var(--surface-200);
+  color: var(--navy-800);
+}
+
+.tick {
+  flex: none;
+  visibility: hidden;
+  color: var(--blue-700);
+}
+
+.option[aria-selected="true"] .tick {
+  visibility: visible;
+}

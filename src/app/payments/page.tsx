@@ -1,345 +1,272 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  Receipt,
-  Search,
-  PlusCircle,
-  CreditCard,
-  Printer,
-  Download,
-  CheckCircle,
-  Clock,
-  Phone,
-} from 'lucide-react';
-import { useHospital } from '@/lib/HospitalContext';
-import { PaymentRecord } from '@/types';
+import Image from 'next/image';
+import { useMemo, useState } from 'react';
+import Dialog from '@/components/ui/Dialog';
+import Select from '@/components/ui/Select';
+import { Badge, Button, Empty, Field, Metrics, PageHead, SearchField, ui, type Tone } from '@/components/ui/kit';
+import { useHospital, useToday } from '@/lib/HospitalContext';
+import { formatDay, formatTime, rupees, sameDay } from '@/lib/dates';
+import type { PaymentRecord } from '@/types';
+import styles from './payments.module.css';
+import emblem from '../../../public/Purple Caduceus Laurel Monogram.png';
 
-export default function PaymentsPage() {
-  const { payments, recordPayment, appointments } = useHospital();
+const STATUS_TONE: Record<PaymentRecord['payment_status'], Tone> = {
+  Completed: 'ok',
+  Pending: 'warn',
+  Failed: 'bad',
+  Refunded: 'muted',
+};
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showCollectModal, setShowCollectModal] = useState(false);
-  const [selectedReceiptForPrint, setSelectedReceiptForPrint] = useState<PaymentRecord | null>(null);
+const methodLabel = (m: PaymentRecord['payment_method']) => (m === 'Online - Razorpay' ? 'Online' : m);
 
-  // Form State
-  const [patientName, setPatientName] = useState('');
-  const [patientPhone, setPatientPhone] = useState('');
-  const [amount, setAmount] = useState<number>(500);
-  const [method, setMethod] = useState<'Cash' | 'UPI' | 'Card'>('Cash');
-  const [transactionRef, setTransactionRef] = useState('');
+export default function BillingPage() {
+  const { payments } = useHospital();
+  const today = useToday();
+  const [query, setQuery] = useState('');
+  const [recording, setRecording] = useState(false);
+  const [printing, setPrinting] = useState<PaymentRecord | null>(null);
 
-  const filteredPayments = payments.filter(
-    (p) =>
-      p.patient_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.receipt_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.patient_phone.includes(searchQuery)
-  );
+  const todays = payments.filter((p) => p.payment_status === 'Completed' && sameDay(p.payment_date, today));
+  const sum = (list: PaymentRecord[]) => list.reduce((s, p) => s + p.amount, 0);
+  const digital = todays.filter((p) => p.payment_method !== 'Cash');
+  const cash = todays.filter((p) => p.payment_method === 'Cash');
 
-  const totalCollectedToday = payments
-    .filter((p) => p.payment_date.startsWith('2026-11-14') && p.payment_status === 'Completed')
-    .reduce((sum, p) => sum + p.amount, 0);
-
-  const handleRecordPaymentSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    recordPayment({
-      patient_name: patientName,
-      patient_phone: patientPhone,
-      amount: Number(amount),
-      payment_method: method,
-      payment_status: 'Completed',
-      transaction_ref: transactionRef || `${method.toUpperCase()}-${Date.now().toString().slice(-6)}`,
-      collected_by: 'Reception Desk (Suyash)',
-    });
-    setShowCollectModal(false);
-    setPatientName('');
-    setPatientPhone('');
-  };
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const digits = q.replace(/\D/g, '');
+    return payments
+      .filter(
+        (p) =>
+          !q ||
+          p.receipt_number.toLowerCase().includes(q) ||
+          p.patient_name.toLowerCase().includes(q) ||
+          (p.transaction_ref ?? '').toLowerCase().includes(q) ||
+          (digits.length >= 3 && p.patient_phone.replace(/\D/g, '').includes(digits)),
+      )
+      .sort((a, b) => b.payment_date.localeCompare(a.payment_date));
+  }, [payments, query]);
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-[#245BFF] tracking-tight">
-            Billing & Reception Cash Desk
-          </h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Log patient fee receipts, issue OPD receipts, and reconcile counter transactions.
+    <>
+      <PageHead title="Billing">
+        <Button variant="primary" icon="plus" onClick={() => setRecording(true)}>
+          Record collection
+        </Button>
+      </PageHead>
+
+      <Metrics
+        items={[
+          { label: 'Collected today', value: rupees(sum(todays)), tone: '1' },
+          { label: 'Receipts issued today', value: todays.length, tone: 'soft' },
+          { label: 'UPI and card', value: rupees(sum(digital)), tone: '2' },
+          { label: 'Cash in drawer', value: rupees(sum(cash)), tone: 'soft' },
+        ]}
+      />
+
+      <div className={ui.toolbar}>
+        <SearchField value={query} onChange={setQuery} placeholder="Search receipts or patients" />
+      </div>
+
+      <div className={ui.tableWrap}>
+        <table className={ui.table}>
+          <thead>
+            <tr>
+              <th style={{ width: '16%' }}>Receipt</th>
+              <th style={{ width: '26%' }}>Patient</th>
+              <th style={{ width: '12%' }}>Amount</th>
+              <th style={{ width: '12%' }}>Method</th>
+              <th style={{ width: '14%' }}>Status</th>
+              <th style={{ width: '20%' }} aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((p) => (
+              <tr key={p.id}>
+                <td data-main>
+                  <span className={ui.primaryText} style={{ color: 'var(--navy-800)' }}>
+                    {p.receipt_number}
+                  </span>
+                  <span className={ui.altMuted}>{p.transaction_ref}</span>
+                </td>
+                <td data-label="Patient">
+                  <span>
+                    <span className={ui.primaryText}>{p.patient_name}</span>
+                    <span className={ui.altMuted}>
+                      {formatDay(p.payment_date)} · {formatTime(p.payment_date)}
+                    </span>
+                  </span>
+                </td>
+                <td data-label="Amount" className={ui.amount}>
+                  {rupees(p.amount)}
+                </td>
+                <td data-label="Method">
+                  <span className={ui.primaryText}>{methodLabel(p.payment_method)}</span>
+                </td>
+                <td data-label="Status">
+                  <Badge tone={STATUS_TONE[p.payment_status]}>{p.payment_status}</Badge>
+                </td>
+                <td data-actions>
+                  <div className={ui.cellActions}>
+                    <Button variant="soft" icon="print" onClick={() => setPrinting(p)}>
+                      Print receipt
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && <Empty>{query.trim() ? `No receipt matches “${query.trim()}”.` : 'No payments recorded yet.'}</Empty>}
+      </div>
+
+      {recording && <RecordDialog onClose={() => setRecording(false)} onRecorded={setPrinting} />}
+      <ReceiptDialog payment={printing} onClose={() => setPrinting(null)} />
+    </>
+  );
+}
+
+function RecordDialog({ onClose, onRecorded }: { onClose: () => void; onRecorded: (p: PaymentRecord) => void }) {
+  const { patients, recordPayment } = useHospital();
+  const [patient, setPatient] = useState(patients[0]?.id ?? '');
+  const [amount, setAmount] = useState('');
+  const [method, setMethod] = useState<'Cash' | 'UPI' | 'Card'>('Cash');
+  const [ref, setRef] = useState('');
+  const [error, setError] = useState('');
+  const p = patients.find((x) => x.id === patient);
+
+  return (
+    <Dialog
+      open
+      title="Record collection"
+      description="For fees paid at the counter outside a booking, such as tests or IPD deposits."
+      onClose={onClose}
+      onSubmit={() => {
+        const value = Number(amount);
+        if (!p) return;
+        if (!Number.isFinite(value) || value <= 0) return setError('Enter the amount received.');
+        if (method !== 'Cash' && !ref.trim()) return setError(`Enter the ${method} transaction reference.`);
+        const saved = recordPayment({
+          patient_name: p.full_name,
+          patient_phone: p.phone,
+          amount: Math.round(value),
+          payment_method: method,
+          payment_status: 'Completed',
+          transaction_ref: ref.trim() || `CASH-${Date.now().toString().slice(-6)}`,
+          collected_by: 'Reception desk',
+        });
+        onClose();
+        onRecorded(saved);
+      }}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit">
+            Save and print
+          </Button>
+        </>
+      }
+    >
+      <div className={ui.form}>
+        <Field label="Patient" full>
+          <Select variant="form" label="Patient" value={patient} options={patients.map((x) => ({ value: x.id, label: `${x.full_name} · ${x.patient_id_display}` }))} onChange={setPatient} />
+        </Field>
+        <Field label="Amount (₹)">
+          <input className={ui.input} required inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, '').slice(0, 7))} />
+        </Field>
+        <Field label="Method">
+          <Select
+            variant="form"
+            label="Method"
+            value={method}
+            options={[
+              { value: 'Cash', label: 'Cash' },
+              { value: 'UPI', label: 'UPI' },
+              { value: 'Card', label: 'Card' },
+            ]}
+            onChange={setMethod}
+          />
+        </Field>
+        {method !== 'Cash' && (
+          <Field label="Transaction reference" full>
+            <input className={ui.input} value={ref} onChange={(e) => setRef(e.target.value)} placeholder="UTR or card slip number" />
+          </Field>
+        )}
+        {error && (
+          <p className={`${ui.error} ${ui.full}`} role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+function ReceiptDialog({ payment, onClose }: { payment: PaymentRecord | null; onClose: () => void }) {
+  return (
+    <Dialog
+      open={!!payment}
+      title="Receipt"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Close
+          </Button>
+          <Button variant="primary" icon="print" onClick={() => window.print()} className={styles.printButton}>
+            Print
+          </Button>
+        </>
+      }
+    >
+      {payment && (
+        <div className={styles.receipt} data-print-area>
+          <div className={styles.receiptHead}>
+            <Image src={emblem} alt="" width={40} height={46} />
+            <div>
+              <p className={styles.hospital}>Maya Hospital</p>
+              <p className={styles.sub}>& Multi Speciality Centre · Lakhimpur Kheri</p>
+            </div>
+          </div>
+          <dl className={ui.facts}>
+            <div>
+              <dt>Receipt</dt>
+              <dd>{payment.receipt_number}</dd>
+            </div>
+            <div>
+              <dt>Date</dt>
+              <dd>
+                {formatDay(payment.payment_date)}, {formatTime(payment.payment_date)}
+              </dd>
+            </div>
+            <div>
+              <dt>Patient</dt>
+              <dd>{payment.patient_name}</dd>
+            </div>
+            <div>
+              <dt>Mobile</dt>
+              <dd>{payment.patient_phone}</dd>
+            </div>
+            <div>
+              <dt>Paid by</dt>
+              <dd>
+                {methodLabel(payment.payment_method)}
+                {payment.transaction_ref ? ` · ${payment.transaction_ref}` : ''}
+              </dd>
+            </div>
+            <div>
+              <dt>Received by</dt>
+              <dd>{payment.collected_by}</dd>
+            </div>
+          </dl>
+          <p className={styles.total}>
+            <span>Amount received</span>
+            <strong>{rupees(payment.amount)}</strong>
           </p>
         </div>
-        <button
-          onClick={() => setShowCollectModal(true)}
-          className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-[#245BFF] hover:bg-[#1A45C8] text-white rounded-lg text-xs font-semibold shadow-sm transition"
-        >
-          <PlusCircle className="w-3.5 h-3.5" />
-          <span>Record Counter Collection</span>
-        </button>
-      </div>
-
-      {/* Financial Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-xs text-gray-500 font-medium">Today&apos;s Collection</span>
-          <div className="text-2xl font-bold text-[#245BFF] mt-1">₹{totalCollectedToday}</div>
-          <span className="text-[11px] text-emerald-600 font-semibold">100% verified counter</span>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-xs text-gray-500 font-medium">Receipts Issued</span>
-          <div className="text-2xl font-bold text-gray-900 mt-1">{payments.length}</div>
-          <span className="text-[11px] text-gray-500">Audited receipts</span>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-xs text-gray-500 font-medium">UPI / Digital Desk</span>
-          <div className="text-2xl font-bold text-[#245BFF] mt-1">
-            ₹{payments.filter((p) => p.payment_method === 'UPI').reduce((s, p) => s + p.amount, 0)}
-          </div>
-          <span className="text-[11px] text-[#EA580C] font-semibold">Direct QR Code / UPI</span>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-          <span className="text-xs text-gray-500 font-medium">Cash in Drawer</span>
-          <div className="text-2xl font-bold text-emerald-800 mt-1">
-            ₹{payments.filter((p) => p.payment_method === 'Cash').reduce((s, p) => s + p.amount, 0)}
-          </div>
-          <span className="text-[11px] text-emerald-600 font-semibold">Ready for EOD reconciliation</span>
-        </div>
-      </div>
-
-      {/* Search Toolbar */}
-      <div className="relative max-w-md">
-        <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
-        <input
-          type="text"
-          placeholder="Search by receipt number, patient name, phone..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full pl-9 pr-3 py-2 bg-white border border-orange-200 rounded-lg text-xs focus:ring-2 focus:ring-[#245BFF] text-gray-800 transition"
-        />
-      </div>
-
-      {/* Receipts Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50 text-[#245BFF] font-bold border-b border-slate-200">
-                <th className="p-3.5 pl-4">Receipt #</th>
-                <th className="p-3.5">Patient Details</th>
-                <th className="p-3.5">Amount</th>
-                <th className="p-3.5">Payment Method</th>
-                <th className="p-3.5">Transaction Ref</th>
-                <th className="p-3.5">Collected By</th>
-                <th className="p-3.5">Status</th>
-                <th className="p-3.5 text-right pr-4">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 text-gray-700">
-              {filteredPayments.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="p-8 text-center text-gray-500">
-                    No payment receipts found.
-                  </td>
-                </tr>
-              ) : (
-                filteredPayments.map((pay) => (
-                  <tr key={pay.id} className="hover:bg-orange-50/30 transition">
-                    <td className="p-3.5 pl-4 font-mono font-bold text-[#245BFF]">
-                      {pay.receipt_number}
-                    </td>
-                    <td className="p-3.5 font-semibold text-gray-900">
-                      <div>{pay.patient_name}</div>
-                      <div className="text-[11px] text-gray-500 font-normal">{pay.patient_phone}</div>
-                    </td>
-                    <td className="p-3.5 font-bold text-base text-gray-900">
-                      ₹{pay.amount}
-                    </td>
-                    <td className="p-3.5">
-                      <span className="font-semibold text-[#245BFF] bg-orange-50 px-2 py-0.5 rounded border border-orange-200">
-                        {pay.payment_method}
-                      </span>
-                    </td>
-                    <td className="p-3.5 font-mono text-gray-600">
-                      {pay.transaction_ref || '—'}
-                    </td>
-                    <td className="p-3.5 text-gray-600">
-                      {pay.collected_by}
-                    </td>
-                    <td className="p-3.5">
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        {pay.payment_status}
-                      </span>
-                    </td>
-                    <td className="p-3.5 pr-4 text-right">
-                      <button
-                        onClick={() => setSelectedReceiptForPrint(pay)}
-                        className="px-2.5 py-1.5 bg-orange-50 hover:bg-orange-100 text-[#245BFF] border border-orange-200 rounded font-semibold transition inline-flex items-center space-x-1"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>Print Receipt</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Record Counter Payment Modal */}
-      {showCollectModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleRecordPaymentSubmit}
-            className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 border border-slate-200 space-y-4 text-xs"
-          >
-            <div className="flex items-center space-x-2 text-[#245BFF]">
-              <Receipt className="w-5 h-5 text-[#245BFF]" />
-              <h3 className="text-base font-bold">Record Counter Collection</h3>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Patient Name *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Ramesh Kumar"
-                  value={patientName}
-                  onChange={(e) => setPatientName(e.target.value)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Patient Phone *</label>
-                <input
-                  type="tel"
-                  required
-                  placeholder="+91..."
-                  value={patientPhone}
-                  onChange={(e) => setPatientPhone(e.target.value)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Amount (₹) *</label>
-                <input
-                  type="number"
-                  required
-                  min={1}
-                  value={amount}
-                  onChange={(e) => setAmount(Number(e.target.value))}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Payment Method</label>
-                <select
-                  value={method}
-                  onChange={(e) => setMethod(e.target.value as any)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                >
-                  <option value="Cash">Cash</option>
-                  <option value="UPI">UPI (Google Pay, PhonePe, Paytm)</option>
-                  <option value="Card">Debit / Credit Card</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Transaction Ref / Note</label>
-                <input
-                  type="text"
-                  placeholder="e.g. UPI Ref / Cash Bill No"
-                  value={transactionRef}
-                  onChange={(e) => setTransactionRef(e.target.value)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end space-x-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowCollectModal(false)}
-                className="px-4 py-2 border border-gray-300 rounded-lg text-xs font-semibold text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-[#245BFF] hover:bg-[#1A45C8] text-white rounded-lg text-xs font-semibold shadow-sm"
-              >
-                Issue Receipt
-              </button>
-            </div>
-          </form>
-        </div>
       )}
-
-      {/* Printable Receipt Modal */}
-      {selectedReceiptForPrint && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6 border border-orange-200 text-xs space-y-4">
-            <div className="text-center border-b pb-3">
-              <h3 className="font-bold text-sm text-[#245BFF]">Maya Hospital & Multi Speciality Centre</h3>
-              <p className="text-[10px] text-gray-500">Meerpur, Lakhimpur Kheri, UP - 262701</p>
-              <p className="text-[10px] text-gray-500">24x7 Helpline: +91 9839752108</p>
-            </div>
-
-            <div className="space-y-1.5 py-1">
-              <div className="flex justify-between">
-                <span className="text-gray-500">Receipt No:</span>
-                <span className="font-mono font-bold text-gray-900">{selectedReceiptForPrint.receipt_number}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Date:</span>
-                <span className="font-medium text-gray-800">{selectedReceiptForPrint.payment_date.slice(0, 10)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Patient:</span>
-                <span className="font-bold text-gray-900">{selectedReceiptForPrint.patient_name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Phone:</span>
-                <span className="font-medium text-gray-800">{selectedReceiptForPrint.patient_phone}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Payment Mode:</span>
-                <span className="font-medium text-gray-800">{selectedReceiptForPrint.payment_method}</span>
-              </div>
-              <div className="flex justify-between border-t pt-2 mt-2 text-sm">
-                <span className="font-bold text-gray-900">Total Paid:</span>
-                <span className="font-bold text-[#245BFF]">₹{selectedReceiptForPrint.amount}</span>
-              </div>
-            </div>
-
-            <div className="text-center text-[10px] text-gray-400 border-t pt-2">
-              Computer Generated Receipt • Thank You
-            </div>
-
-            <div className="flex justify-end space-x-2 pt-2">
-              <button
-                onClick={() => setSelectedReceiptForPrint(null)}
-                className="px-3 py-1.5 border border-gray-300 rounded text-xs font-semibold text-gray-700 hover:bg-gray-50"
-              >
-                Close
-              </button>
-              <button
-                onClick={() => {
-                  window.print();
-                }}
-                className="px-3 py-1.5 bg-[#245BFF] hover:bg-[#1A45C8] text-white rounded text-xs font-semibold flex items-center space-x-1"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Print</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    </Dialog>
   );
 }

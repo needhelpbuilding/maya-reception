@@ -1,122 +1,170 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap');
 @import "tailwindcss";
 
-/* Maya Hospital Reception Operations Design System
-   Royal Blue #245BFF and Light Orange / White Flat Design System */
+/* Maya Hospital reception. Colours, type and shapes follow the Figma
+   reception screens and the Maya lander theme. */
 
 :root {
-  --primary-color: #245BFF;       /* Royal Blue */
-  --secondary-color: #FF8A00;     /* Light Orange Accent */
-  --accent-purple: #FF8A00;
-  --accent-light: #FFEDD5;
-  --tertiary-color: #1A45C8;      /* Deep Royal Blue */
-  --darkblue: #0E36B4;
-  --black: #0F172A;
+  /* Colour */
+  --navy-900: #12314e;
+  --navy-800: #123f7a;
+  --blue-700: #0062bd;
+  --blue-300: #add4fb;
+  --sky-200: #c9e5fd;
+  --slate-600: #50677d;
+  --mist-100: #cfe5f7;
+  --line-200: #d9e8f5;
+  --line-100: #e8f1f8;
+  --row-line: rgba(18, 63, 122, 0.09);
+  --surface-50: #f7fbff;
+  --surface-100: #edf6ff;
+  --surface-200: #e5f2ff;
   --white: #ffffff;
-  --grey: #64748B;
-  --fadeblue: #FFF7ED;            /* Warm Soft Cream */
-  --red: #c94a29;                 /* Accent alert color */
-  --body-color: #1E293B;          /* Deep rich slate */
-  
-  --brand-font: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --heading-font: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --body-font: 'Inter', system-ui, -apple-system, sans-serif;
+
+  --ok-bg: #ebfaf4;
+  --ok-fg: #007d63;
+  --warn-bg: #fff7e6;
+  --warn-fg: #985900;
+  --bad-bg: #fff1f4;
+  --bad-fg: #c51b46;
+  --info-bg: #edf6ff;
+  --info-fg: #123f7a;
+
+  /* Surfaces */
+  --grad-page: linear-gradient(117deg, #f6fbff 0%, #ffffff 83%);
+  --grad-nav: linear-gradient(92deg, #12314e 0%, #123f7a 89%);
+  --grad-primary: linear-gradient(120deg, #12314e 0%, #123f7a 89%);
+  --grad-soft: linear-gradient(128deg, #f7fbff 0%, #e5f2ff 89%);
+  --grad-nav-active: linear-gradient(151deg, #c9e5fd 0%, #add4fb 83%);
+  --grad-metric-1: linear-gradient(126deg, #c9e5fd 0%, #add4fb 83%);
+  --grad-metric-2: linear-gradient(126deg, #eaf9ff 0%, #c2e6f4 83%);
+  --grad-metric-3: linear-gradient(126deg, #e4eeff 0%, #cbdefa 83%);
+  --grad-metric-4: linear-gradient(126deg, #e5f5fc 0%, #c1dfff 83%);
+
+  /* Shape */
+  --radius-card: 30px;
+  --radius-panel: 24px;
+  --radius-head: 18px;
+  --radius-control: 14px;
+  --radius-button: 14px;
+  --radius-small: 10px;
+  --radius-pill: 999px;
+
+  --shadow-pop: 0 18px 40px rgba(18, 49, 78, 0.12);
+  --shadow-dialog: 0 30px 80px rgba(18, 49, 78, 0.22);
+
+  /* Type */
+  --font-brand: var(--font-cinzel), "Cinzel", Georgia, serif;
+  --font-sans: var(--font-montserrat), "Montserrat", system-ui, sans-serif;
+  --font-alt: var(--font-montserrat-alt), "Montserrat Alternates", var(--font-sans);
+
+  /* Layout */
+  --nav-width: 300px;
+  --toolbar-height: 104px;
+  --content-max: 1480px;
+  --gutter: 64px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 * {
   box-sizing: border-box;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
-  padding: 0;
-  font-family: var(--body-font);
-  font-size: 14.5px;
-  line-height: 1.55;
-  color: var(--body-color);
-  background-color: #F8FAFC;
+  min-height: 100vh;
+  background: var(--grad-page) fixed;
+  color: var(--navy-900);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
   -webkit-font-smoothing: antialiased;
 }
 
-h1, h2, h3, h4, h5, h6, .heading {
-  font-family: var(--heading-font);
-  letter-spacing: -0.02em;
-  font-weight: 600;
-  color: #245BFF;
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
 }
 
-/* Custom Scrollbar for Operations Dashboard */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: #f1f5f9;
-}
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
-/* Healthcare Status Badges */
-.badge-status {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.25rem 0.65rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  border-radius: 9999px;
-  line-height: 1;
-  text-transform: capitalize;
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
 }
 
-.badge-confirmed {
-  background-color: #ecfdf5;
-  color: #065f46;
-  border: 1px solid #a7f3d0;
+button {
+  cursor: pointer;
 }
 
-.badge-pending {
-  background-color: #fffbeb;
-  color: #92400e;
-  border: 1px solid #fde68a;
+:focus-visible {
+  outline: 2px solid var(--blue-700);
+  outline-offset: 2px;
 }
 
-.badge-checkedin {
-  background-color: #fff7ed;
-  color: #c2410c;
-  border: 1px solid #fed7aa;
+::selection {
+  background: var(--sky-200);
+  color: var(--navy-900);
 }
 
-.badge-inconsultation {
-  background-color: #eff6ff;
-  color: #1e40af;
-  border: 1px solid #bfdbfe;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
-.badge-completed {
-  background-color: #f3f4f6;
-  color: #374151;
-  border: 1px solid #e5e7eb;
+@media (max-width: 1280px) {
+  :root {
+    --gutter: 40px;
+  }
 }
 
-.badge-cancelled {
-  background-color: #fef2f2;
-  color: #991b1b;
-  border: 1px solid #fecaca;
+@media (max-width: 1024px) {
+  :root {
+    --gutter: 24px;
+  }
 }
 
-.badge-noshow {
-  background-color: #fff1f2;
-  color: #be123c;
-  border: 1px solid #fecdd3;
-}
+@media print {
+  body {
+    background: #fff;
+  }
 
-.badge-rescheduled {
-  background-color: #f0fdf4;
-  color: #166534;
-  border: 1px solid #bbf7d0;
+  /* When a receipt is open, print only the receipt. */
+  body:has([data-print-area]) * {
+    visibility: hidden;
+  }
+
+  body:has([data-print-area]) [data-print-area],
+  body:has([data-print-area]) [data-print-area] * {
+    visibility: visible;
+  }
+
+  [data-print-area] {
+    position: fixed;
+    inset: 0;
+    padding: 32px;
+    background: #fff;
+  }
 }

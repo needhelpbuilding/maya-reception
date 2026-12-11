@@ -1,410 +1,195 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  Users,
-  Search,
-  UserPlus,
-  Phone,
-  Calendar,
-  History,
-  FileText,
-  Shield,
-  CreditCard,
-  ChevronRight,
-} from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { useMemo, useState } from 'react';
+import { BookAppointmentDialog } from '@/components/dialogs/AppointmentDialogs';
+import RegisterPatientDialog from '@/components/dialogs/RegisterPatientDialog';
+import Dialog from '@/components/ui/Dialog';
+import Icon from '@/components/ui/Icon';
+import { Badge, Button, Empty, PageHead, SearchField, ui } from '@/components/ui/kit';
 import { useHospital } from '@/lib/HospitalContext';
-import { Patient } from '@/types';
+import { formatDay, rupees } from '@/lib/dates';
+import { appointmentTone } from '@/lib/status';
+import type { Patient } from '@/types';
+import styles from './patients.module.css';
 
 export default function PatientsPage() {
-  const { patients, appointments, payments, registerPatient } = useHospital();
+  const params = useSearchParams();
+  return <PatientsView key={params.toString()} initialQuery={params.get('q') ?? ''} />;
+}
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showRegisterModal, setShowRegisterModal] = useState(false);
-  const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
+const visits = (n: number) => `${n} ${n === 1 ? 'visit' : 'visits'}`;
 
-  // New Patient Form State
-  const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
-  const [age, setAge] = useState<number>(30);
-  const [bloodGroup, setBloodGroup] = useState('B+');
-  const [address, setAddress] = useState('Lakhimpur Kheri');
-  const [emergencyContact, setEmergencyContact] = useState('');
-  const [emergencyPhone, setEmergencyPhone] = useState('');
+function PatientsView({ initialQuery }: { initialQuery: string }) {
+  const { patients } = useHospital();
+  const [query, setQuery] = useState(initialQuery);
+  const [registering, setRegistering] = useState(false);
+  const [profile, setProfile] = useState<Patient | null>(null);
+  const [bookFor, setBookFor] = useState<string | null>(null);
 
-  const filteredPatients = patients.filter(
-    (p) =>
-      p.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.phone.includes(searchQuery) ||
-      p.patient_id_display.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  const handleRegisterSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const newPat = registerPatient({
-      full_name: fullName,
-      phone,
-      email: email || undefined,
-      gender,
-      age: Number(age),
-      blood_group: bloodGroup,
-      address,
-      emergency_contact: emergencyContact || undefined,
-      emergency_phone: emergencyPhone || undefined,
-    });
-    setShowRegisterModal(false);
-    setSelectedPatient(newPat);
-    // Reset form
-    setFullName('');
-    setPhone('');
-    setEmail('');
-  };
-
-  const getPatientAppointments = (patientId: string) => {
-    return appointments.filter((a) => a.patient_id === patientId);
-  };
-
-  const getPatientPayments = (patientName: string) => {
-    return payments.filter((p) => p.patient_name === patientName);
-  };
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const digits = q.replace(/\D/g, '');
+    return patients.filter(
+      (p) =>
+        !q ||
+        p.full_name.toLowerCase().includes(q) ||
+        p.patient_id_display.toLowerCase().includes(q) ||
+        (digits.length >= 3 && p.phone.replace(/\D/g, '').includes(digits)),
+    );
+  }, [patients, query]);
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-[#245BFF] tracking-tight">Patient Directory</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Operational demographic registry, visit records, and emergency contacts.
-          </p>
-        </div>
-        <button
-          onClick={() => setShowRegisterModal(true)}
-          className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-[#245BFF] hover:bg-[#1A45C8] text-white rounded-lg text-xs font-semibold shadow-sm transition"
-        >
-          <UserPlus className="w-3.5 h-3.5" />
-          <span>Register New Patient</span>
-        </button>
+    <>
+      <PageHead title="Patients">
+        <Button variant="primary" icon="userplus" onClick={() => setRegistering(true)}>
+          Register new patient
+        </Button>
+      </PageHead>
+
+      <div className={ui.toolbar}>
+        <SearchField value={query} onChange={setQuery} placeholder="Search patients" label="Search patients by name, phone or patient ID" />
       </div>
 
-      {/* Search Toolbar */}
-      <div className="relative max-w-md">
-        <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
-        <input
-          type="text"
-          placeholder="Search by patient name, phone, or ID (e.g. MH-2026)..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full pl-9 pr-3 py-2 bg-white border border-orange-200 rounded-lg text-xs focus:ring-2 focus:ring-[#245BFF] text-gray-800 transition"
-        />
-      </div>
-
-      {/* Patient Directory Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50 text-[#245BFF] font-bold border-b border-slate-200">
-                <th className="p-3.5 pl-4">Patient ID</th>
-                <th className="p-3.5">Full Name</th>
-                <th className="p-3.5">Contact Number</th>
-                <th className="p-3.5">Age / Gender</th>
-                <th className="p-3.5">Blood Group</th>
-                <th className="p-3.5">Visits</th>
-                <th className="p-3.5 text-right pr-4">Action</th>
+      <div className={ui.tableWrap}>
+        <table className={ui.table}>
+          <thead>
+            <tr>
+              <th style={{ width: '27%' }}>Patient</th>
+              <th style={{ width: '21%' }}>Contact</th>
+              <th style={{ width: '17%' }}>Age / Gender</th>
+              <th style={{ width: '12%' }}>Blood group</th>
+              <th style={{ width: '10%' }}>Visits</th>
+              <th style={{ width: '13%' }} aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((p) => (
+              <tr key={p.id}>
+                <td data-main>
+                  <span className={ui.primaryText}>{p.full_name}</span>
+                  <span className={ui.secondaryText}>{p.patient_id_display}</span>
+                </td>
+                <td data-label="Contact">
+                  <a href={`tel:${p.phone.replace(/\s/g, '')}`} className={`${ui.altText} ${styles.tel}`}>
+                    {p.phone}
+                  </a>
+                </td>
+                <td data-label="Age / Gender" className={ui.altText}>
+                  {p.age} yrs / {p.gender}
+                </td>
+                <td data-label="Blood group">{p.blood_group ?? '—'}</td>
+                <td data-label="Visits" className={ui.altText}>
+                  {visits(p.total_visits)}
+                </td>
+                <td data-actions>
+                  <div className={ui.cellActions}>
+                    <button type="button" className={`${ui.button} ${ui.ghost} ${ui.small}`} onClick={() => setProfile(p)}>
+                      View profile
+                      <Icon name="chevron" />
+                    </button>
+                  </div>
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 text-gray-700">
-              {filteredPatients.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-8 text-center text-gray-500">
-                    No registered patients found.
-                  </td>
-                </tr>
-              ) : (
-                filteredPatients.map((patient) => (
-                  <tr key={patient.id} className="hover:bg-orange-50/30 transition">
-                    <td className="p-3.5 pl-4 font-mono font-bold text-[#245BFF]">
-                      {patient.patient_id_display}
-                    </td>
-                    <td className="p-3.5 font-semibold text-gray-900">
-                      {patient.full_name}
-                    </td>
-                    <td className="p-3.5">
-                      <a
-                        href={`tel:${patient.phone}`}
-                        className="text-[#245BFF] hover:underline flex items-center space-x-1 font-medium"
-                      >
-                        <Phone className="w-3 h-3" />
-                        <span>{patient.phone}</span>
-                      </a>
-                    </td>
-                    <td className="p-3.5">
-                      {patient.age} Yrs / {patient.gender}
-                    </td>
-                    <td className="p-3.5 font-semibold text-[#245BFF]">
-                      {patient.blood_group || '—'}
-                    </td>
-                    <td className="p-3.5 font-medium text-gray-700">
-                      {patient.total_visits} Visits
-                    </td>
-                    <td className="p-3.5 pr-4 text-right">
-                      <button
-                        onClick={() => setSelectedPatient(patient)}
-                        className="px-2.5 py-1.5 bg-orange-50 hover:bg-orange-100 text-[#245BFF] border border-orange-200 rounded font-semibold transition inline-flex items-center space-x-1"
-                      >
-                        <span>View Profile</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && <Empty>No patient matches “{query.trim()}”. Check the spelling or register them.</Empty>}
       </div>
 
-      {/* Patient Operational Profile Modal */}
-      {selectedPatient && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-6 border border-slate-200 space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between border-b pb-4">
-              <div>
-                <span className="text-xs font-mono font-bold text-[#245BFF] bg-orange-50 px-2 py-0.5 rounded">
-                  {selectedPatient.patient_id_display}
-                </span>
-                <h3 className="text-lg font-bold text-[#245BFF] mt-1">
-                  {selectedPatient.full_name}
-                </h3>
-                <p className="text-xs text-gray-500">
-                  {selectedPatient.gender} • {selectedPatient.age} Years • Blood Group: {selectedPatient.blood_group || 'N/A'}
-                </p>
-              </div>
-              <button
-                onClick={() => setSelectedPatient(null)}
-                className="text-gray-400 hover:text-gray-600 font-bold"
-              >
-                ✕
-              </button>
-            </div>
+      <RegisterPatientDialog open={registering} onClose={() => setRegistering(false)} onRegistered={(p) => setQuery(p.patient_id_display)} />
+      <ProfileDialog
+        patient={profile}
+        onClose={() => setProfile(null)}
+        onBook={(id) => {
+          setProfile(null);
+          setBookFor(id);
+        }}
+      />
+      <BookAppointmentDialog open={!!bookFor} patientId={bookFor ?? undefined} onClose={() => setBookFor(null)} />
+    </>
+  );
+}
 
-            {/* Demographics & Emergency Contacts */}
-            <div className="grid grid-cols-2 gap-4 text-xs bg-orange-50/40 p-4 rounded-lg">
-              <div>
-                <span className="text-gray-500 block">Primary Contact:</span>
-                <span className="font-semibold text-gray-900">{selectedPatient.phone}</span>
-              </div>
-              <div>
-                <span className="text-gray-500 block">Address:</span>
-                <span className="font-semibold text-gray-900">{selectedPatient.address || '—'}</span>
-              </div>
-              <div>
-                <span className="text-gray-500 block">Emergency Contact:</span>
-                <span className="font-semibold text-gray-900">{selectedPatient.emergency_contact || '—'}</span>
-              </div>
-              <div>
-                <span className="text-gray-500 block">Emergency Phone:</span>
-                <span className="font-semibold text-gray-900">{selectedPatient.emergency_phone || '—'}</span>
-              </div>
-            </div>
+function ProfileDialog({ patient, onClose, onBook }: { patient: Patient | null; onClose: () => void; onBook: (id: string) => void }) {
+  const { appointments, payments } = useHospital();
+  if (!patient) return null;
+  const history = appointments
+    .filter((a) => a.patient_id === patient.id)
+    .sort((a, b) => b.appointment_date.localeCompare(a.appointment_date));
+  const paid = payments.filter((p) => p.patient_phone === patient.phone && p.payment_status === 'Completed').reduce((s, p) => s + p.amount, 0);
 
-            {/* Privacy Notice (Sensitive Clinical Records Masked) */}
-            <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg flex items-center space-x-2 text-xs text-blue-800">
-              <Shield className="w-4 h-4 text-blue-600 flex-shrink-0" />
+  return (
+    <Dialog
+      open
+      wide
+      title={patient.full_name}
+      description={`${patient.patient_id_display} · registered ${formatDay(patient.created_at)}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Close
+          </Button>
+          <Button variant="primary" icon="plus" onClick={() => onBook(patient.id)}>
+            Book appointment
+          </Button>
+        </>
+      }
+    >
+      <dl className={ui.facts}>
+        <div>
+          <dt>Mobile</dt>
+          <dd>{patient.phone}</dd>
+        </div>
+        <div>
+          <dt>Age / Gender</dt>
+          <dd>
+            {patient.age} yrs / {patient.gender}
+          </dd>
+        </div>
+        <div>
+          <dt>Blood group</dt>
+          <dd>{patient.blood_group ?? 'Not recorded'}</dd>
+        </div>
+        <div>
+          <dt>Visits · paid so far</dt>
+          <dd>
+            {visits(patient.total_visits)} · {rupees(paid)}
+          </dd>
+        </div>
+        <div>
+          <dt>Address</dt>
+          <dd>{patient.address ?? 'Not recorded'}</dd>
+        </div>
+        <div>
+          <dt>Emergency contact</dt>
+          <dd>{patient.emergency_contact ? `${patient.emergency_contact}${patient.emergency_phone ? ` · ${patient.emergency_phone}` : ''}` : 'Not recorded'}</dd>
+        </div>
+      </dl>
+
+      <h3 className={styles.subhead}>Appointments</h3>
+      {history.length === 0 ? (
+        <p className={ui.hint}>No appointments yet.</p>
+      ) : (
+        <ul className={styles.history}>
+          {history.map((a) => (
+            <li key={a.id}>
               <span>
-                <strong>Clinical Privacy Protocol:</strong> Detailed diagnostics, doctor prescriptions, and medical histories are restricted to authorized clinical staff.
+                <span className={ui.primaryText}>
+                  {formatDay(a.appointment_date)} · {a.time_slot}
+                </span>
+                <span className={ui.altMuted}>
+                  {a.doctor_name} · {a.booking_ref}
+                </span>
               </span>
-            </div>
-
-            {/* Appointment History */}
-            <div>
-              <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider mb-2">
-                Recent Appointment History
-              </h4>
-              <div className="divide-y border rounded-lg overflow-hidden text-xs">
-                {getPatientAppointments(selectedPatient.id).length === 0 ? (
-                  <div className="p-3 text-gray-500 text-center">No appointment records.</div>
-                ) : (
-                  getPatientAppointments(selectedPatient.id).map((apt) => (
-                    <div key={apt.id} className="p-3 flex items-center justify-between">
-                      <div>
-                        <span className="font-semibold text-gray-900">{apt.doctor_name}</span>
-                        <span className="text-gray-500 ml-2">({apt.department_name})</span>
-                        <div className="text-[11px] text-gray-500 mt-0.5">
-                          {apt.appointment_date} at {apt.time_slot}
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-bold px-2 py-0.5 bg-orange-50 text-[#EA580C] rounded-full border border-orange-200">
-                        {apt.appointment_status}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Close button */}
-            <div className="flex justify-end pt-2">
-              <button
-                onClick={() => setSelectedPatient(null)}
-                className="px-4 py-2 bg-[#245BFF] hover:bg-[#1A45C8] text-white rounded-lg text-xs font-semibold shadow-sm"
-              >
-                Close Profile
-              </button>
-            </div>
-          </div>
-        </div>
+              <Badge tone={appointmentTone(a.appointment_status)} small>
+                {a.appointment_status}
+              </Badge>
+            </li>
+          ))}
+        </ul>
       )}
-
-      {/* Register Patient Modal */}
-      {showRegisterModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleRegisterSubmit}
-            className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto text-xs"
-          >
-            <div className="flex items-center space-x-2 text-[#245BFF]">
-              <UserPlus className="w-5 h-5 text-[#245BFF]" />
-              <h3 className="text-base font-bold">Register New Patient</h3>
-            </div>
-            <p className="text-gray-500">
-              Enter official demographic details for hospital reception registration.
-            </p>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="col-span-2">
-                <label className="block font-semibold text-gray-700 mb-1">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Ramesh Chandra Verma"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Phone Number *</label>
-                <input
-                  type="tel"
-                  required
-                  placeholder="+91 9839..."
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Email Address</label>
-                <input
-                  type="email"
-                  placeholder="patient@gmail.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Gender *</label>
-                <select
-                  value={gender}
-                  onChange={(e) => setGender(e.target.value as any)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                >
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Age *</label>
-                <input
-                  type="number"
-                  required
-                  min={1}
-                  max={120}
-                  value={age}
-                  onChange={(e) => setAge(Number(e.target.value))}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Blood Group</label>
-                <select
-                  value={bloodGroup}
-                  onChange={(e) => setBloodGroup(e.target.value)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                >
-                  <option value="A+">A+</option>
-                  <option value="A-">A-</option>
-                  <option value="B+">B+</option>
-                  <option value="B-">B-</option>
-                  <option value="O+">O+</option>
-                  <option value="O-">O-</option>
-                  <option value="AB+">AB+</option>
-                  <option value="AB-">AB-</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">City / Village</label>
-                <input
-                  type="text"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Emergency Contact Person</label>
-                <input
-                  type="text"
-                  placeholder="Relative Name"
-                  value={emergencyContact}
-                  onChange={(e) => setEmergencyContact(e.target.value)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Emergency Phone</label>
-                <input
-                  type="tel"
-                  placeholder="+91..."
-                  value={emergencyPhone}
-                  onChange={(e) => setEmergencyPhone(e.target.value)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#245BFF]"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end space-x-2 pt-3">
-              <button
-                type="button"
-                onClick={() => setShowRegisterModal(false)}
-                className="px-4 py-2 border border-gray-300 rounded-lg text-xs font-semibold text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-[#245BFF] hover:bg-[#1A45C8] text-white rounded-lg text-xs font-semibold shadow-sm"
-              >
-                Complete Registration
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-    </div>
+    </Dialog>
   );
 }

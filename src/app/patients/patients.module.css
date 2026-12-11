@@ -1,0 +1,29 @@
+.tel {
+  color: var(--navy-900);
+  text-decoration: none;
+}
+
+.tel:hover {
+  color: var(--blue-700);
+}
+
+.subhead {
+  margin: 28px 0 8px;
+  color: var(--navy-800);
+  font-size: 17px;
+}
+
+.history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--row-line);
+}

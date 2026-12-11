@@ -1,213 +1,183 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  Bell,
-  Send,
-  MessageSquare,
-  CheckCheck,
-  Clock,
-  AlertCircle,
-  Users,
-  Search,
-  Filter,
-} from 'lucide-react';
-import { useHospital } from '@/lib/HospitalContext';
-import { NotificationRecord } from '@/types';
+import { useMemo, useState } from 'react';
+import Dialog from '@/components/ui/Dialog';
+import Select from '@/components/ui/Select';
+import { Badge, Button, Empty, PageHead, SearchField, ui, type Tone } from '@/components/ui/kit';
+import { useHospital, useToday } from '@/lib/HospitalContext';
+import { dayFromToday, formatDay, formatTime } from '@/lib/dates';
+import { bySlot, isActive } from '@/lib/status';
+import type { NotificationRecord } from '@/types';
+import styles from './notifications.module.css';
 
-export default function NotificationsPage() {
-  const { notifications, appointments, sendWhatsAppNotification } = useHospital();
+const DELIVERY_TONE: Record<NotificationRecord['delivery_status'], Tone> = {
+  Queued: 'muted',
+  Sent: 'info',
+  Delivered: 'ok',
+  Read: 'ok',
+  Failed: 'bad',
+};
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showBulkModal, setShowBulkModal] = useState(false);
-  const [bulkTemplate, setBulkTemplate] = useState('morning_opd_reminder');
-  const [customBulkText, setCustomBulkText] = useState(
-    'Maya Hospital Notice: Please ensure you arrive 15 minutes before your scheduled appointment time. Free parking and reception queue assistance are active.'
-  );
+export default function WhatsAppPage() {
+  const { notifications } = useHospital();
+  const [query, setQuery] = useState('');
+  const [sending, setSending] = useState(false);
 
-  const filteredNotifications = notifications.filter(
-    (n) =>
-      n.recipient_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      n.phone_number.includes(searchQuery) ||
-      n.message_content.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  const handleSendBulkSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const todayApts = appointments.filter((a) => a.appointment_date === '2026-11-14');
-    todayApts.forEach((apt) => {
-      sendWhatsAppNotification(
-        apt.patient_name,
-        apt.patient_phone,
-        'reminder',
-        `Dear ${apt.patient_name}, ${customBulkText}`
-      );
-    });
-    setShowBulkModal(false);
-    alert(`Dispatched WhatsApp reminders to ${todayApts.length} eligible scheduled patients.`);
-  };
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const digits = q.replace(/\D/g, '');
+    return notifications
+      .filter(
+        (n) =>
+          !q ||
+          n.recipient_name.toLowerCase().includes(q) ||
+          n.message_content.toLowerCase().includes(q) ||
+          (digits.length >= 3 && n.phone_number.replace(/\D/g, '').includes(digits)),
+      )
+      .sort((a, b) => (b.sent_at ?? b.created_at).localeCompare(a.sent_at ?? a.created_at));
+  }, [notifications, query]);
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-[#245BFF] tracking-tight">
-            WhatsApp Communication Centre & Delivery Logs
-          </h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Real-time patient notification log, delivery confirmations, and bulk appointment reminders.
-          </p>
-        </div>
-        <button
-          onClick={() => setShowBulkModal(true)}
-          className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-sm transition"
-        >
-          <Send className="w-3.5 h-3.5" />
-          <span>Broadcast Bulk OPD Reminders</span>
-        </button>
+    <>
+      <PageHead title="WhatsApp messages">
+        <Button variant="primary" icon="send-white" onClick={() => setSending(true)}>
+          Send reminders
+        </Button>
+      </PageHead>
+
+      <div className={ui.toolbar}>
+        <SearchField value={query} onChange={setQuery} placeholder="Search messages" />
       </div>
 
-      {/* Integration Status Notice */}
-      <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs text-emerald-900">
-        <div className="flex items-center space-x-2">
-          <CheckCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-          <span>
-            <strong>Official WhatsApp Business Boundary:</strong> Messages are logged with recipient numbers, template identifiers, timestamps, and verifiable delivery states.
-          </span>
-        </div>
-        <span className="font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded text-[11px]">
-          Gateway Active
-        </span>
-      </div>
-
-      {/* Search Toolbar */}
-      <div className="relative max-w-md">
-        <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
-        <input
-          type="text"
-          placeholder="Search by recipient name, phone or message text..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full pl-9 pr-3 py-2 bg-white border border-orange-200 rounded-lg text-xs focus:ring-2 focus:ring-[#245BFF] text-gray-800 transition"
-        />
-      </div>
-
-      {/* Notifications Log Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50 text-[#245BFF] font-bold border-b border-slate-200">
-                <th className="p-3.5 pl-4">Recipient</th>
-                <th className="p-3.5">Template</th>
-                <th className="p-3.5">Message Content</th>
-                <th className="p-3.5">Dispatched At</th>
-                <th className="p-3.5 text-right pr-4">Delivery Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 text-gray-700">
-              {filteredNotifications.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="p-8 text-center text-gray-500">
-                    No notifications logged yet.
+      <div className={ui.tableWrap}>
+        <table className={ui.table}>
+          <thead>
+            <tr>
+              <th style={{ width: '22%' }}>Recipient</th>
+              <th style={{ width: '50%' }}>Message</th>
+              <th style={{ width: '14%' }}>Sent at</th>
+              <th style={{ width: '14%' }}>Delivery</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((n) => {
+              const at = n.sent_at ?? n.created_at;
+              return (
+                <tr key={n.id}>
+                  <td data-main>
+                    <span className={ui.primaryText}>{n.recipient_name}</span>
+                    <span className={ui.altMuted}>{n.phone_number}</span>
+                  </td>
+                  <td data-label="Message">
+                    <span className={styles.message}>{n.message_content}</span>
+                  </td>
+                  <td data-label="Sent at">
+                    <span>
+                      <span className={ui.primaryText}>{formatTime(at)}</span>
+                      <span className={ui.altMuted}>{formatDay(at)}</span>
+                    </span>
+                  </td>
+                  <td data-label="Delivery">
+                    <Badge tone={DELIVERY_TONE[n.delivery_status]}>{n.delivery_status}</Badge>
                   </td>
                 </tr>
-              ) : (
-                filteredNotifications.map((notif) => (
-                  <tr key={notif.id} className="hover:bg-orange-50/30 transition">
-                    <td className="p-3.5 pl-4 font-bold text-gray-900">
-                      <div>{notif.recipient_name}</div>
-                      <div className="text-[11px] font-mono text-[#245BFF]">{notif.phone_number}</div>
-                    </td>
-                    <td className="p-3.5">
-                      <span className="font-semibold text-[#245BFF] bg-orange-50 px-2 py-0.5 rounded border border-orange-200">
-                        {notif.template_type}
-                      </span>
-                    </td>
-                    <td className="p-3.5 max-w-md text-gray-700">
-                      {notif.message_content}
-                    </td>
-                    <td className="p-3.5 text-gray-500">
-                      {notif.created_at.slice(11, 16)} • {notif.created_at.slice(0, 10)}
-                    </td>
-                    <td className="p-3.5 pr-4 text-right">
-                      <span
-                        className={`inline-flex items-center space-x-1 text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                          notif.delivery_status === 'Delivered' || notif.delivery_status === 'Read'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-blue-50 text-blue-700 border border-blue-200'
-                        }`}
-                      >
-                        <CheckCheck className="w-3 h-3" />
-                        <span>{notif.delivery_status}</span>
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+              );
+            })}
+          </tbody>
+        </table>
+        {rows.length === 0 && <Empty>{query.trim() ? `No message matches “${query.trim()}”.` : 'No WhatsApp messages sent yet.'}</Empty>}
       </div>
 
-      {/* Bulk Broadcast Modal */}
-      {showBulkModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSendBulkSubmit}
-            className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 border border-emerald-100 space-y-4 text-xs"
-          >
-            <div className="flex items-center space-x-2 text-emerald-800">
-              <Send className="w-5 h-5 text-emerald-600" />
-              <h3 className="text-base font-bold">Broadcast Bulk OPD Reminder</h3>
-            </div>
-            <p className="text-gray-500">
-              Send verified WhatsApp reminders to all patients booked for today&apos;s active clinic slots.
-            </p>
+      {sending && <RemindersDialog onClose={() => setSending(false)} />}
+    </>
+  );
+}
 
-            <div className="space-y-3">
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Approved Template</label>
-                <select
-                  value={bulkTemplate}
-                  onChange={(e) => setBulkTemplate(e.target.value)}
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600"
-                >
-                  <option value="morning_opd_reminder">Morning OPD General Reminder</option>
-                  <option value="doctor_schedule_update">Doctor Schedule & Entry Instructions</option>
-                </select>
-              </div>
+function RemindersDialog({ onClose }: { onClose: () => void }) {
+  const { appointments, sendWhatsAppNotification } = useHospital();
+  const today = useToday();
+  const [day, setDay] = useState<'today' | 'tomorrow'>('tomorrow');
+  const date = day === 'today' ? today : dayFromToday(1);
+  const due = useMemo(
+    () => appointments.filter((a) => a.appointment_date === date && isActive(a) && a.appointment_status !== 'Completed').sort(bySlot),
+    [appointments, date],
+  );
+  const [skipped, setSkipped] = useState<Set<string>>(new Set());
+  const chosen = due.filter((a) => !skipped.has(a.id));
 
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Message Text Preview</label>
-                <textarea
-                  rows={4}
-                  value={customBulkText}
-                  onChange={(e) => setCustomBulkText(e.target.value)}
-                  className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600"
-                />
-              </div>
-            </div>
+  const toggle = (id: string) =>
+    setSkipped((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
-            <div className="flex justify-end space-x-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowBulkModal(false)}
-                className="px-4 py-2 border border-gray-300 rounded-lg text-xs font-semibold text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-sm"
-              >
-                Confirm & Dispatch
-              </button>
-            </div>
-          </form>
-        </div>
+  return (
+    <Dialog
+      open
+      wide
+      title="Send appointment reminders"
+      description="Each patient gets their doctor, date and time on WhatsApp."
+      onClose={onClose}
+      onSubmit={() => {
+        for (const a of chosen) {
+          const first = a.patient_name.split(' ')[0];
+          sendWhatsAppNotification(
+            a.patient_name,
+            a.patient_phone,
+            'reminder',
+            `Reminder: Dear ${first} ji, your appointment ${a.booking_ref} with ${a.doctor_name} is ${day} (${formatDay(a.appointment_date)}) at ${a.time_slot} at Maya Hospital. Please arrive 15 minutes early.`,
+          );
+        }
+        onClose();
+      }}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit" icon="send-white" disabled={chosen.length === 0}>
+            {chosen.length === 0 ? 'Send reminders' : `Send ${chosen.length} ${chosen.length === 1 ? 'reminder' : 'reminders'}`}
+          </Button>
+        </>
+      }
+    >
+      <div className={styles.dayPick}>
+        <Select
+          variant="form"
+          label="Appointments on"
+          value={day}
+          options={[
+            { value: 'tomorrow', label: `Tomorrow · ${formatDay(dayFromToday(1))}` },
+            { value: 'today', label: `Today · ${formatDay(today)}` },
+          ]}
+          onChange={(v) => {
+            setDay(v);
+            setSkipped(new Set());
+          }}
+        />
+      </div>
+      {due.length === 0 ? (
+        <Empty>No upcoming appointments on this day.</Empty>
+      ) : (
+        <ul className={styles.recipients}>
+          {due.map((a) => (
+            <li key={a.id}>
+              <label className={styles.recipient}>
+                <input type="checkbox" checked={!skipped.has(a.id)} onChange={() => toggle(a.id)} />
+                <span className={styles.slot}>{a.time_slot}</span>
+                <span className={styles.who}>
+                  <span className={ui.primaryText}>{a.patient_name}</span>
+                  <span className={ui.altMuted}>
+                    {a.doctor_name} · {a.patient_phone}
+                  </span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+    </Dialog>
   );
 }

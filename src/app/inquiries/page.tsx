@@ -1,210 +1,170 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  HelpCircle,
-  Search,
-  Phone,
-  Mail,
-  Clock,
-  CheckCircle2,
-  AlertCircle,
-  ChevronRight,
-} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import Dialog from '@/components/ui/Dialog';
+import Icon from '@/components/ui/Icon';
+import { Badge, Button, Empty, PageHead, SearchField, ui, type Tone } from '@/components/ui/kit';
 import { useHospital } from '@/lib/HospitalContext';
-import { Inquiry } from '@/types';
+import { formatDay, formatTime } from '@/lib/dates';
+import type { Inquiry } from '@/types';
+import styles from './inquiries.module.css';
+
+const STATUS_TONE: Record<Inquiry['status'], Tone> = {
+  New: 'bad',
+  Open: 'warn',
+  'In Progress': 'warn',
+  Resolved: 'ok',
+  Closed: 'muted',
+};
 
 export default function InquiriesPage() {
-  const { inquiries, updateInquiryStatus } = useHospital();
+  const { inquiries } = useHospital();
+  const [query, setQuery] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const selected = inquiries.find((i) => i.id === openId) ?? null;
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedInquiry, setSelectedInquiry] = useState<Inquiry | null>(null);
-
-  const filteredInquiries = inquiries.filter(
-    (i) =>
-      i.sender_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      i.sender_phone.includes(searchQuery) ||
-      i.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      i.message.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const rank = (s: Inquiry['status']) => ['New', 'Open', 'In Progress', 'Resolved', 'Closed'].indexOf(s);
+    return inquiries
+      .filter((i) => !q || `${i.sender_name} ${i.sender_phone} ${i.sender_email ?? ''} ${i.category} ${i.message}`.toLowerCase().includes(q))
+      .sort((a, b) => rank(a.status) - rank(b.status) || b.created_at.localeCompare(a.created_at));
+  }, [inquiries, query]);
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-[#245BFF] tracking-tight">
-            Website & Public Inquiries
-          </h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Incoming inquiries from the hospital landing page, health checkup inquiries, and surgery consultation requests.
-          </p>
-        </div>
+    <>
+      <PageHead title="Website inquiries" />
+
+      <div className={ui.toolbar}>
+        <SearchField value={query} onChange={setQuery} placeholder="Search by sender, phone or topic" />
       </div>
 
-      {/* Search Toolbar */}
-      <div className="relative max-w-md">
-        <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
-        <input
-          type="text"
-          placeholder="Search inquiries by sender, phone or topic..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full pl-9 pr-3 py-2 bg-white border border-orange-200 rounded-lg text-xs focus:ring-2 focus:ring-[#245BFF] text-gray-800 transition"
-        />
-      </div>
-
-      {/* Inquiries Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50 text-[#245BFF] font-bold border-b border-slate-200">
-                <th className="p-3.5 pl-4">Sender Name</th>
-                <th className="p-3.5">Category</th>
-                <th className="p-3.5">Message Excerpt</th>
-                <th className="p-3.5">Contact Number</th>
-                <th className="p-3.5">Status</th>
-                <th className="p-3.5 text-right pr-4">Action</th>
+      <div className={ui.tableWrap}>
+        <table className={ui.table}>
+          <thead>
+            <tr>
+              <th style={{ width: '17%' }}>Sender</th>
+              <th style={{ width: '18%' }}>Category</th>
+              <th style={{ width: '27%' }}>Message</th>
+              <th style={{ width: '14%' }}>Contact</th>
+              <th style={{ width: '11%' }}>Status</th>
+              <th style={{ width: '13%' }} aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((i) => (
+              <tr key={i.id}>
+                <td data-main>
+                  <span className={ui.primaryText}>{i.sender_name}</span>
+                  <span className={ui.altMuted}>{i.sender_email ?? `${formatDay(i.created_at)}, ${formatTime(i.created_at)}`}</span>
+                </td>
+                <td data-label="Category">
+                  <Badge tone="info">{i.category}</Badge>
+                </td>
+                <td data-label="Message">
+                  <span className={styles.excerpt}>{i.message}</span>
+                </td>
+                <td data-label="Contact">
+                  <a href={`tel:${i.sender_phone.replace(/\s/g, '')}`} className={styles.phone}>
+                    <Icon name="phone" />
+                    {i.sender_phone}
+                  </a>
+                </td>
+                <td data-label="Status">
+                  <Badge tone={STATUS_TONE[i.status]}>{i.status}</Badge>
+                </td>
+                <td data-actions>
+                  <div className={ui.cellActions}>
+                    <Button variant="ghost" small onClick={() => setOpenId(i.id)}>
+                      Open details
+                      <Icon name="chevron-small" />
+                    </Button>
+                  </div>
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 text-gray-700">
-              {filteredInquiries.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="p-8 text-center text-gray-500">
-                    No inquiries found.
-                  </td>
-                </tr>
-              ) : (
-                filteredInquiries.map((inq) => (
-                  <tr key={inq.id} className="hover:bg-orange-50/30 transition">
-                    <td className="p-3.5 pl-4 font-bold text-gray-900">
-                      {inq.sender_name}
-                      {inq.sender_email && (
-                        <div className="text-[10px] text-gray-400 font-normal">{inq.sender_email}</div>
-                      )}
-                    </td>
-                    <td className="p-3.5">
-                      <span className="font-semibold text-[#245BFF] bg-orange-50 px-2 py-0.5 rounded border border-orange-200">
-                        {inq.category}
-                      </span>
-                    </td>
-                    <td className="p-3.5 max-w-xs truncate text-gray-600">
-                      {inq.message}
-                    </td>
-                    <td className="p-3.5">
-                      <a
-                        href={`tel:${inq.sender_phone}`}
-                        className="text-[#245BFF] hover:underline flex items-center space-x-1 font-medium"
-                      >
-                        <Phone className="w-3 h-3" />
-                        <span>{inq.sender_phone}</span>
-                      </a>
-                    </td>
-                    <td className="p-3.5">
-                      <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                          inq.status === 'New'
-                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                            : inq.status === 'In Progress'
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        }`}
-                      >
-                        {inq.status}
-                      </span>
-                    </td>
-                    <td className="p-3.5 pr-4 text-right">
-                      <button
-                        onClick={() => setSelectedInquiry(inq)}
-                        className="px-2.5 py-1.5 bg-orange-50 hover:bg-orange-100 text-[#245BFF] border border-orange-200 rounded font-semibold transition inline-flex items-center space-x-1"
-                      >
-                        <span>Open Details</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && <Empty>{query.trim() ? `No inquiry matches “${query.trim()}”.` : 'No inquiries from the website yet.'}</Empty>}
       </div>
 
-      {/* Inquiry Detail Modal */}
-      {selectedInquiry && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 border border-slate-200 text-xs space-y-4">
-            <div className="flex items-start justify-between border-b pb-3">
-              <div>
-                <span className="text-[10px] font-bold uppercase bg-orange-50 text-[#EA580C] px-2 py-0.5 rounded border border-orange-200">
-                  {selectedInquiry.category}
-                </span>
-                <h3 className="text-base font-bold text-gray-900 mt-1">
-                  Inquiry from {selectedInquiry.sender_name}
-                </h3>
-              </div>
-              <button
-                onClick={() => setSelectedInquiry(null)}
-                className="text-gray-400 hover:text-gray-600 font-bold"
-              >
-                ✕
-              </button>
-            </div>
+      <InquiryDialog inquiry={selected} onClose={() => setOpenId(null)} />
+    </>
+  );
+}
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-gray-500">Phone:</span>
-                <a href={`tel:${selectedInquiry.sender_phone}`} className="font-bold text-[#245BFF] hover:underline">
-                  {selectedInquiry.sender_phone}
-                </a>
-              </div>
-              {selectedInquiry.sender_email && (
-                <div className="flex items-center justify-between">
-                  <span className="text-gray-500">Email:</span>
-                  <span className="font-medium text-gray-800">{selectedInquiry.sender_email}</span>
-                </div>
-              )}
-              <div className="flex items-center justify-between">
-                <span className="text-gray-500">Received At:</span>
-                <span className="font-medium text-gray-800">{selectedInquiry.created_at.slice(0, 16).replace('T', ' ')}</span>
-              </div>
-            </div>
-
-            <div className="bg-gray-50 p-3 rounded-lg border border-gray-200 text-gray-700">
-              <span className="block font-bold text-gray-900 mb-1">Message Content:</span>
-              <p className="leading-relaxed">{selectedInquiry.message}</p>
-            </div>
-
-            <div className="flex items-center justify-between pt-2">
-              <div className="flex items-center space-x-1.5">
-                <span className="text-gray-500">Status:</span>
-                <select
-                  value={selectedInquiry.status}
-                  onChange={(e) => {
-                    updateInquiryStatus(selectedInquiry.id, e.target.value as any);
-                    setSelectedInquiry({ ...selectedInquiry, status: e.target.value as any });
-                  }}
-                  className="p-1.5 border border-gray-300 rounded font-semibold text-xs text-gray-800"
-                >
-                  <option value="New">New</option>
-                  <option value="In Progress">In Progress</option>
-                  <option value="Resolved">Resolved</option>
-                  <option value="Closed">Closed</option>
-                </select>
-              </div>
-
-              <a
-                href={`tel:${selectedInquiry.sender_phone}`}
-                className="px-3 py-1.5 bg-[#245BFF] hover:bg-[#1A45C8] text-white rounded font-semibold flex items-center space-x-1"
-              >
-                <Phone className="w-3.5 h-3.5" />
-                <span>Call Patient</span>
-              </a>
-            </div>
-          </div>
+function InquiryDialog({ inquiry, onClose }: { inquiry: Inquiry | null; onClose: () => void }) {
+  const { updateInquiryStatus } = useHospital();
+  if (!inquiry) return null;
+  const done = inquiry.status === 'Resolved' || inquiry.status === 'Closed';
+  const wa = `https://wa.me/${inquiry.sender_phone.replace(/\D/g, '')}`;
+  return (
+    <Dialog
+      open
+      title={inquiry.sender_name}
+      description={`${inquiry.category} · ${formatDay(inquiry.created_at)}, ${formatTime(inquiry.created_at)}`}
+      onClose={onClose}
+      footer={
+        done ? (
+          <>
+            <Button variant="ghost" onClick={() => updateInquiryStatus(inquiry.id, 'Open')}>
+              Reopen
+            </Button>
+            <Button variant="primary" onClick={onClose}>
+              Close
+            </Button>
+          </>
+        ) : (
+          <>
+            {inquiry.status === 'New' && (
+              <Button variant="ghost" onClick={() => updateInquiryStatus(inquiry.id, 'In Progress')}>
+                Mark in progress
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              onClick={() => {
+                updateInquiryStatus(inquiry.id, 'Resolved');
+                onClose();
+              }}
+            >
+              Mark resolved
+            </Button>
+          </>
+        )
+      }
+    >
+      <p className={styles.message}>{inquiry.message}</p>
+      <dl className={ui.facts}>
+        <div>
+          <dt>Phone</dt>
+          <dd>
+            <a href={`tel:${inquiry.sender_phone.replace(/\s/g, '')}`} className={styles.phone}>
+              {inquiry.sender_phone}
+            </a>
+            {' · '}
+            <a href={wa} target="_blank" rel="noopener noreferrer" className={styles.phone}>
+              WhatsApp
+            </a>
+          </dd>
         </div>
-      )}
-    </div>
+        <div>
+          <dt>Email</dt>
+          <dd>{inquiry.sender_email ? <a href={`mailto:${inquiry.sender_email}`} className={styles.phone}>{inquiry.sender_email}</a> : 'Not given'}</dd>
+        </div>
+        <div>
+          <dt>Status</dt>
+          <dd>
+            <Badge tone={STATUS_TONE[inquiry.status]} small>
+              {inquiry.status}
+            </Badge>
+          </dd>
+        </div>
+        <div>
+          <dt>Handled by</dt>
+          <dd>{inquiry.assigned_to ?? 'Not assigned'}</dd>
+        </div>
+      </dl>
+    </Dialog>
   );
 }
