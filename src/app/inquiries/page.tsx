@@ -94,7 +94,7 @@ export default function InquiriesPage() {
 }
 
 function InquiryDialog({ inquiry, onClose }: { inquiry: Inquiry | null; onClose: () => void }) {
-  const { updateInquiryStatus } = useHospital();
+  const { updateInquiryStatus, report } = useHospital();
   if (!inquiry) return null;
   const done = inquiry.status === 'Resolved' || inquiry.status === 'Closed';
   const wa = `https://wa.me/${inquiry.sender_phone.replace(/\D/g, '')}`;
@@ -107,7 +107,7 @@ function InquiryDialog({ inquiry, onClose }: { inquiry: Inquiry | null; onClose:
       footer={
         done ? (
           <>
-            <Button variant="ghost" onClick={() => updateInquiryStatus(inquiry.id, 'Open')}>
+            <Button variant="ghost" onClick={() => updateInquiryStatus(inquiry.id, 'Open').catch(report)}>
               Reopen
             </Button>
             <Button variant="primary" onClick={onClose}>
@@ -117,16 +117,17 @@ function InquiryDialog({ inquiry, onClose }: { inquiry: Inquiry | null; onClose:
         ) : (
           <>
             {inquiry.status === 'New' && (
-              <Button variant="ghost" onClick={() => updateInquiryStatus(inquiry.id, 'In Progress')}>
+              <Button variant="ghost" onClick={() => updateInquiryStatus(inquiry.id, 'In Progress').catch(report)}>
                 Mark in progress
               </Button>
             )}
             <Button
               variant="primary"
-              onClick={() => {
-                updateInquiryStatus(inquiry.id, 'Resolved');
-                onClose();
-              }}
+              onClick={() =>
+                updateInquiryStatus(inquiry.id, 'Resolved')
+                  .then(onClose)
+                  .catch(report)
+              }
             >
               Mark resolved
             </Button>

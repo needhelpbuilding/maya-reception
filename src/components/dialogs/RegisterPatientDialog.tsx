@@ -40,7 +40,7 @@ function RegisterForm({ onClose, onRegistered }: { onClose: () => void; onRegist
   const [contactPhone, setContactPhone] = useState('');
   const [error, setError] = useState('');
 
-  const submit = () => {
+  const submit = async () => {
     const p = normalisePhone(phone);
     const years = Number(age);
     if (!name.trim()) return setError('Enter the patient’s name.');
@@ -50,7 +50,7 @@ function RegisterForm({ onClose, onRegistered }: { onClose: () => void; onRegist
     if (ep === null) return setError('The emergency contact number is not a 10-digit mobile number.');
     const dupe = patients.find((x) => x.phone.replace(/\D/g, '').endsWith(p.slice(-10)) && x.full_name.toLowerCase() === name.trim().toLowerCase());
     if (dupe) return setError(`${dupe.full_name} is already registered as ${dupe.patient_id_display}.`);
-    const created = registerPatient({
+    const created = await registerPatient({
       full_name: name.trim(),
       phone: p,
       gender,

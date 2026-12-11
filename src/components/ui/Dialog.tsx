@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useRef, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import styles from './Dialog.module.css';
 
 /**
  * Modal built on <dialog>: focus is trapped and Escape closes it. Pass
  * onSubmit to make the body a form, so Enter submits and required fields
- * are checked by the browser.
+ * are checked by the browser. When onSubmit returns a promise, the footer is
+ * disabled until it settles and a rejection is shown above the buttons.
  */
 export default function Dialog({
   open,
@@ -22,23 +23,42 @@ export default function Dialog({
   title: string;
   description?: ReactNode;
   onClose: () => void;
-  onSubmit?: () => void;
+  onSubmit?: () => void | Promise<void>;
   footer?: ReactNode;
   wide?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
+    if (!open) {
+      // Reset for the next time it opens.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setError('');
+      setBusy(false);
+    }
   }, [open]);
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    onSubmit?.();
+    if (busy || !onSubmit) return;
+    setError('');
+    const result = onSubmit();
+    if (!(result instanceof Promise)) return;
+    setBusy(true);
+    try {
+      await result;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const body = (
@@ -54,8 +74,21 @@ export default function Dialog({
           </svg>
         </button>
       </header>
-      <div className={styles.body}>{children}</div>
-      {footer && <footer className={styles.foot}>{footer}</footer>}
+      <div className={styles.body}>
+        {children}
+        {error && (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      {footer && (
+        <footer className={styles.foot} aria-busy={busy || undefined}>
+          <fieldset className={styles.footSet} disabled={busy}>
+            {footer}
+          </fieldset>
+        </footer>
+      )}
     </>
   );
 

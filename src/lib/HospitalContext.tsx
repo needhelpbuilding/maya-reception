@@ -1,11 +1,14 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { PostgrestError } from '@supabase/supabase-js';
+import { useStaff } from '@/components/auth/ReceptionGate';
+import { dayFromToday, todayIso } from '@/lib/dates';
+import { supabase } from '@/lib/supabase';
 import type {
   Admission,
   Appointment,
   AppointmentStatus,
-  AuditLog,
   Doctor,
   DoctorLeave,
   Inquiry,
@@ -15,19 +18,6 @@ import type {
   PaymentStatus,
   SupportMessage,
 } from '@/types';
-import {
-  INITIAL_ADMISSIONS,
-  INITIAL_APPOINTMENTS,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_DOCTORS,
-  INITIAL_INQUIRIES,
-  INITIAL_LEAVES,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_PATIENTS,
-  INITIAL_PAYMENTS,
-  INITIAL_SUPPORT,
-} from '@/lib/initialData';
-import { todayIso } from '@/lib/dates';
 
 type PayMethod = 'Cash' | 'UPI' | 'Card' | 'Online - Razorpay';
 type LeaveType = DoctorLeave['leave_type'];
@@ -44,70 +34,65 @@ interface Store {
   doctors: Doctor[];
   patients: Patient[];
   appointments: Appointment[];
-  doctorLeaves: DoctorLeave[];
   admissions: Admission[];
   payments: PaymentRecord[];
   inquiries: Inquiry[];
   supportMessages: SupportMessage[];
   notifications: NotificationRecord[];
-  auditLogs: AuditLog[];
 }
 
+type Table = keyof Store;
+
 interface HospitalContextType extends Store {
-  /** False until the saved desk data has been read in the browser. */
+  /** False until the desk data has loaded for the signed-in user. */
   ready: boolean;
-  bookAppointment: (input: BookingInput) => Appointment | null;
-  updateAppointmentStatus: (id: string, status: AppointmentStatus) => void;
-  updatePaymentStatus: (id: string, status: PaymentStatus, method?: PayMethod) => void;
-  rescheduleAppointment: (id: string, newDate: string, newSlot: string, doctorId: string, reason: string) => void;
-  cancelAppointment: (id: string, reason: string) => void;
-  recordDoctorAbsence: (doctorId: string, reason: string, leaveType: LeaveType) => void;
-  markDoctorPresent: (doctorId: string) => void;
-  registerPatient: (patient: Omit<Patient, 'id' | 'patient_id_display' | 'total_visits' | 'created_at'>) => Patient;
-  registerAdmission: (admission: Omit<Admission, 'id' | 'admission_number'>) => void;
-  recordDischarge: (admissionId: string, notes: string) => void;
-  recordPayment: (payment: Omit<PaymentRecord, 'id' | 'receipt_number' | 'payment_date'>) => PaymentRecord;
-  updateInquiryStatus: (id: string, status: Inquiry['status']) => void;
-  replyToSupport: (ticketId: string, text: string) => void;
-  resolveSupport: (ticketId: string) => void;
+  /** Set when loading failed; the shell shows it with a retry button. */
+  loadError: string;
+  reload: () => Promise<void>;
+  /** Shows a failed action as a message at the bottom of the screen. */
+  report: (e: unknown) => void;
+  notice: string;
+  dismissNotice: () => void;
+  // Every action is checked by the database and rejects with a message
+  // that can be shown to the user.
+  bookAppointment: (input: BookingInput) => Promise<Appointment>;
+  updateAppointmentStatus: (id: string, status: AppointmentStatus) => Promise<void>;
+  updatePaymentStatus: (id: string, status: PaymentStatus, method?: PayMethod) => Promise<void>;
+  rescheduleAppointment: (id: string, newDate: string, newSlot: string, doctorId: string, reason: string) => Promise<void>;
+  cancelAppointment: (id: string, reason: string) => Promise<void>;
+  recordDoctorAbsence: (doctorId: string, reason: string, leaveType: LeaveType) => Promise<void>;
+  markDoctorPresent: (doctorId: string) => Promise<void>;
+  registerPatient: (patient: Omit<Patient, 'id' | 'patient_id_display' | 'total_visits' | 'created_at'>) => Promise<Patient>;
+  registerAdmission: (admission: Omit<Admission, 'id' | 'admission_number' | 'admission_date'>) => Promise<void>;
+  recordDischarge: (admissionId: string, notes: string) => Promise<void>;
+  recordPayment: (
+    payment: Omit<PaymentRecord, 'id' | 'receipt_number' | 'payment_date' | 'payment_status' | 'collected_by'>,
+  ) => Promise<PaymentRecord>;
+  updateInquiryStatus: (id: string, status: Inquiry['status']) => Promise<void>;
+  replyToSupport: (ticketId: string, text: string) => Promise<void>;
+  resolveSupport: (ticketId: string) => Promise<void>;
   sendWhatsAppNotification: (
     recipient: string,
     phone: string,
     type: NotificationRecord['template_type'],
     message: string,
-  ) => void;
+  ) => Promise<void>;
 }
 
 const HospitalContext = createContext<HospitalContextType | undefined>(undefined);
 
-// Bumped from the old keys: earlier saves used fixed November dates and a
-// mismatched notifications key.
-const STORAGE_KEY = 'maya-reception:v2';
+const EMPTY: Store = {
+  doctors: [],
+  patients: [],
+  appointments: [],
+  admissions: [],
+  payments: [],
+  inquiries: [],
+  supportMessages: [],
+  notifications: [],
+};
 
-const seed = (): Store => ({
-  doctors: INITIAL_DOCTORS,
-  patients: INITIAL_PATIENTS,
-  appointments: INITIAL_APPOINTMENTS,
-  doctorLeaves: INITIAL_LEAVES,
-  admissions: INITIAL_ADMISSIONS,
-  payments: INITIAL_PAYMENTS,
-  inquiries: INITIAL_INQUIRIES,
-  supportMessages: INITIAL_SUPPORT,
-  notifications: INITIAL_NOTIFICATIONS,
-  auditLogs: INITIAL_AUDIT_LOGS,
-});
-
-const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-
-/** Next number in a series such as REC-8293 → REC-8294. */
-function nextRef(existing: string[], prefix: string, fallback: number): string {
-  const nums = existing
-    .filter((r) => r.startsWith(prefix))
-    .map((r) => Number(r.slice(prefix.length).replace(/\D/g, '')))
-    .filter((n) => Number.isFinite(n));
-  const width = existing.find((r) => r.startsWith(prefix))?.slice(prefix.length).length ?? String(fallback).length;
-  return `${prefix}${String((nums.length ? Math.max(...nums) : fallback - 1) + 1).padStart(width, '0')}`;
-}
+const REFRESH_MS = 60_000;
 
 /** Bookings that still need a new doctor or slot because their doctor is away. */
 export function impactedBookings(appointments: Appointment[], doctors: Doctor[], day: string): Appointment[] {
@@ -120,392 +105,352 @@ export function impactedBookings(appointments: Appointment[], doctors: Doctor[],
   );
 }
 
+/** Turns a database or network error into a sentence for the desk. */
+export function friendly(e: unknown): string {
+  const err = e as Partial<PostgrestError> & { message?: string; status?: number };
+  const text = `${err?.message ?? ''} ${err?.details ?? ''}`;
+  if (err?.code === '23505') {
+    if (text.includes('appointments_slot_uidx')) return 'That time slot was just booked. Pick another.';
+    if (text.includes('admissions_bed_uidx')) return 'That bed is already occupied.';
+    if (text.includes('admissions_patient_uidx')) return 'This patient is already admitted.';
+    return 'This record already exists.';
+  }
+  if (err?.code === '42501' || err?.code === 'PGRST301' || err?.code === 'PGRST116' || err?.status === 401) {
+    return 'Your session has ended or this change is not allowed. Sign in again to continue.';
+  }
+  if (err?.code === '23514') return 'Some details are too long or not valid. Check the form and try again.';
+  if (err?.code === 'P0001' && err.message) return err.message;
+  if (err instanceof TypeError || /fetch|network/i.test(text)) return 'Could not reach the server. Check the connection and try again.';
+  return 'Could not save this change. Please try again.';
+}
+
+/** Returns the data of a Supabase call, or throws a readable Error. */
+function check<T>(res: { data: T; error: PostgrestError | null }): T {
+  if (res.error) throw new Error(friendly(res.error));
+  return res.data;
+}
+
+/** List queries: a null result (nothing visible) becomes an empty list. */
+function rows<T>(res: { data: T[] | null; error: PostgrestError | null }): T[] {
+  return check(res) ?? [];
+}
+
+async function fetchTable(table: Table): Promise<Store[Table]> {
+  const db = supabase();
+  const since = dayFromToday(-90);
+  switch (table) {
+    case 'doctors':
+      return rows(await db.from('doctors').select('*').order('name'));
+    case 'patients':
+      return rows(await db.from('patients').select('*').order('created_at', { ascending: false }).limit(5000));
+    case 'appointments':
+      return rows(await db.from('appointments').select('*').gte('appointment_date', since).order('appointment_date').limit(5000));
+    case 'admissions':
+      return rows(
+        await db
+          .from('admissions')
+          .select('*')
+          .or(`admission_status.eq.Admitted,admission_date.gte.${since}`)
+          .order('admission_date', { ascending: false })
+          .limit(1000),
+      );
+    case 'payments':
+      return rows(await db.from('payments').select('*').gte('payment_date', since).order('payment_date', { ascending: false }).limit(5000));
+    case 'inquiries':
+      return rows(await db.from('inquiries').select('*').order('created_at', { ascending: false }).limit(500));
+    case 'supportMessages':
+      return rows(await db.from('support_messages').select('*').order('created_at', { ascending: false }).limit(1000));
+    case 'notifications':
+      return rows(await db.from('notifications').select('*').order('created_at', { ascending: false }).limit(500));
+  }
+}
+
+const ALL: Table[] = ['doctors', 'patients', 'appointments', 'admissions', 'payments', 'inquiries', 'supportMessages', 'notifications'];
+
 export function HospitalProvider({ children }: { children: React.ReactNode }) {
-  const [store, setStore] = useState<Store>(seed);
+  const staff = useStaff();
+  const desk = staff.name || staff.email || 'Reception desk';
+  const [store, setStore] = useState<Store>(EMPTY);
   const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [notice, setNotice] = useState('');
+  const storeRef = useRef(store);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      // Reading browser storage has to wait until after hydration.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (saved) setStore({ ...seed(), ...(JSON.parse(saved) as Partial<Store>) });
-    } catch {
-      /* corrupt or blocked storage: keep the demo seed */
-    }
-    setReady(true);
+    storeRef.current = store;
+  }, [store]);
+
+  const refresh = useCallback(async (tables: Table[] = ALL) => {
+    const rows = await Promise.all(tables.map(fetchTable));
+    setStore((s) => {
+      const next = { ...s };
+      tables.forEach((t, i) => {
+        (next as Record<Table, unknown>)[t] = rows[i];
+      });
+      return next;
+    });
   }, []);
 
-  useEffect(() => {
-    if (!ready) return;
+  const reload = useCallback(async () => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-    } catch {
-      /* storage full or blocked: the session keeps working in memory */
+      setLoadError('');
+      await refresh();
+      setReady(true);
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : friendly(e));
     }
-  }, [store, ready]);
+  }, [refresh]);
 
-  const audit = (action: string, entity_type: string, entity_id: string, details?: Record<string, unknown>): AuditLog => ({
-    id: uid('aud'),
-    actor_name: 'Reception desk',
-    actor_role: 'receptionist',
-    action,
-    entity_type,
-    entity_id,
-    details,
-    created_at: new Date().toISOString(),
-  });
+  useEffect(() => {
+    // Initial load; later refreshes keep several desks in step.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    reload();
+    const tick = () => {
+      if (document.visibilityState === 'visible') refresh().catch(() => {});
+    };
+    const id = window.setInterval(tick, REFRESH_MS);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [reload, refresh]);
 
-  const notice = (
-    recipient_name: string,
-    phone_number: string,
-    template_type: NotificationRecord['template_type'],
-    message_content: string,
-  ): NotificationRecord => {
-    const now = new Date().toISOString();
+  const report = useCallback((e: unknown) => setNotice(e instanceof Error ? e.message : friendly(e)), []);
+
+  /** Replaces one row in a table by id, or adds it at the front. */
+  const put = useCallback(<T extends Table>(table: T, row: Store[T][number]) => {
+    setStore((s) => {
+      const list = s[table] as Array<{ id: string }>;
+      const r = row as { id: string };
+      const exists = list.some((x) => x.id === r.id);
+      return { ...s, [table]: exists ? list.map((x) => (x.id === r.id ? r : x)) : [r, ...list] };
+    });
+  }, []);
+
+  const value = useMemo<HospitalContextType>(() => {
+    const db = () => supabase();
+    const find = <T extends Table>(table: T, id: string) =>
+      (storeRef.current[table] as Array<{ id: string }>).find((x) => x.id === id) as Store[T][number] | undefined;
+
     return {
-      id: uid('notif'),
-      recipient_name,
-      phone_number,
-      template_type,
-      message_content,
-      // No WhatsApp provider is connected yet, so messages are recorded as sent.
-      delivery_status: 'Sent',
-      sent_at: now,
-      created_at: now,
-    };
-  };
+      ...store,
+      ready,
+      loadError,
+      reload,
+      report,
+      notice,
+      dismissNotice: () => setNotice(''),
 
-  const update = useCallback((fn: (s: Store) => Store) => setStore(fn), []);
+      bookAppointment: async (input) => {
+        const patient = find('patients', input.patient_id) as Patient | undefined;
+        const doctor = find('doctors', input.doctor_id) as Doctor | undefined;
+        if (!patient || !doctor) throw new Error('Pick a patient and a doctor.');
+        const row = check(
+          await db()
+            .from('appointments')
+            .insert({
+              patient_id: patient.id,
+              patient_name: patient.full_name,
+              patient_phone: patient.phone,
+              doctor_id: doctor.id,
+              doctor_name: doctor.name,
+              doctor_image: doctor.image ?? null,
+              department_name: doctor.department_name,
+              appointment_date: input.appointment_date,
+              time_slot: input.time_slot,
+              consultation_fee: doctor.consultation_fee,
+              notes: input.notes ?? null,
+            })
+            .select()
+            .single(),
+        ) as Appointment;
+        put('appointments', row);
+        return row;
+      },
 
-  const sendWhatsAppNotification: HospitalContextType['sendWhatsAppNotification'] = (recipient, phone, type, message) => {
-    const n = notice(recipient, phone, type, message);
-    update((s) => ({
-      ...s,
-      notifications: [n, ...s.notifications],
-      auditLogs: [audit('SEND_WHATSAPP_NOTIFICATION', 'notification', n.id, { recipient, type }), ...s.auditLogs],
-    }));
-  };
-
-  const bookAppointment: HospitalContextType['bookAppointment'] = (input) => {
-    const patient = store.patients.find((p) => p.id === input.patient_id);
-    const doctor = store.doctors.find((d) => d.id === input.doctor_id);
-    if (!patient || !doctor) return null;
-    const apt: Appointment = {
-      id: uid('apt'),
-      booking_ref: nextRef(store.appointments.map((a) => a.booking_ref), 'APT-', 9401),
-      patient_id: patient.id,
-      patient_name: patient.full_name,
-      patient_phone: patient.phone,
-      doctor_id: doctor.id,
-      doctor_name: doctor.name,
-      doctor_image: doctor.image,
-      department_name: doctor.department_name,
-      appointment_date: input.appointment_date,
-      time_slot: input.time_slot,
-      consultation_fee: doctor.consultation_fee,
-      appointment_status: 'Confirmed',
-      payment_status: 'Pending',
-      notes: input.notes,
-      created_at: new Date().toISOString(),
-    };
-    update((s) => ({
-      ...s,
-      appointments: [...s.appointments, apt],
-      auditLogs: [
-        audit('BOOK_APPOINTMENT', 'appointment', apt.booking_ref, { patient: apt.patient_name, doctor: apt.doctor_name }),
-        ...s.auditLogs,
-      ],
-    }));
-    return apt;
-  };
-
-  const updateAppointmentStatus: HospitalContextType['updateAppointmentStatus'] = (id, status) => {
-    const apt = store.appointments.find((a) => a.id === id);
-    if (!apt) return;
-    update((s) => ({
-      ...s,
-      appointments: s.appointments.map((a) =>
-        a.id === id
-          ? {
-              ...a,
+      updateAppointmentStatus: async (id, status) => {
+        const apt = find('appointments', id) as Appointment | undefined;
+        const row = check(
+          await db()
+            .from('appointments')
+            .update({
               appointment_status: status,
-              checkin_time: status === 'Checked In' && !a.checkin_time ? new Date().toISOString() : a.checkin_time,
-            }
-          : a,
-      ),
-      auditLogs: [
-        audit('UPDATE_APPOINTMENT_STATUS', 'appointment', apt.booking_ref, { status, previous: apt.appointment_status }),
-        ...s.auditLogs,
-      ],
-    }));
-  };
+              ...(status === 'Checked In' && !apt?.checkin_time ? { checkin_time: new Date().toISOString() } : {}),
+            })
+            .eq('id', id)
+            .select()
+            .single(),
+        ) as Appointment;
+        put('appointments', row);
+      },
 
-  const updatePaymentStatus: HospitalContextType['updatePaymentStatus'] = (id, status, method = 'Cash') => {
-    const apt = store.appointments.find((a) => a.id === id);
-    if (!apt) return;
-    const receipt: PaymentRecord | null =
-      status === 'Paid'
-        ? {
-            id: uid('pay'),
-            receipt_number: nextRef(store.payments.map((p) => p.receipt_number), 'REC-', 8291),
-            appointment_id: apt.id,
-            patient_name: apt.patient_name,
-            patient_phone: apt.patient_phone,
-            amount: apt.consultation_fee,
-            payment_method: method,
-            payment_status: 'Completed',
-            transaction_ref: `${method === 'Online - Razorpay' ? 'ONLINE' : method.toUpperCase()}-${Date.now().toString().slice(-6)}`,
-            collected_by: 'Reception desk',
-            payment_date: new Date().toISOString(),
-          }
-        : null;
-    update((s) => ({
-      ...s,
-      appointments: s.appointments.map((a) => (a.id === id ? { ...a, payment_status: status, payment_method: method } : a)),
-      payments: receipt ? [receipt, ...s.payments] : s.payments,
-      auditLogs: [
-        audit('COLLECT_APPOINTMENT_PAYMENT', 'appointment', apt.booking_ref, { status, method, amount: apt.consultation_fee }),
-        ...s.auditLogs,
-      ],
-    }));
-  };
+      updatePaymentStatus: async (id, status, method = 'Cash') => {
+        if (status !== 'Paid') {
+          const row = check(await db().from('appointments').update({ payment_status: status }).eq('id', id).select().single()) as Appointment;
+          put('appointments', row);
+          return;
+        }
+        check(await db().rpc('collect_appointment_payment', { p_appointment_id: id, p_method: method, p_collected_by: desk }));
+        await refresh(['appointments', 'payments']);
+      },
 
-  const rescheduleAppointment: HospitalContextType['rescheduleAppointment'] = (id, newDate, newSlot, doctorId, reason) => {
-    const apt = store.appointments.find((a) => a.id === id);
-    if (!apt) return;
-    const doc = store.doctors.find((d) => d.id === doctorId);
-    const doctorName = doc?.name ?? apt.doctor_name;
-    const n = notice(
-      apt.patient_name,
-      apt.patient_phone,
-      'doctor_reschedule',
-      `Dear ${apt.patient_name}, your appointment at Maya Hospital has moved to ${newDate} at ${newSlot} with ${doctorName}. Reason: ${reason}`,
-    );
-    update((s) => ({
-      ...s,
-      appointments: s.appointments.map((a) =>
-        a.id === id
-          ? {
-              ...a,
-              appointment_date: newDate,
-              time_slot: newSlot,
-              doctor_id: doc?.id ?? a.doctor_id,
-              doctor_name: doctorName,
-              doctor_image: doc?.image ?? a.doctor_image,
-              department_name: doc?.department_name ?? a.department_name,
-              consultation_fee: doc?.consultation_fee ?? a.consultation_fee,
-              appointment_status: 'Rescheduled',
-              reschedule_reason: reason,
-            }
-          : a,
-      ),
-      doctorLeaves: s.doctorLeaves.map((l) =>
-        l.doctor_id === apt.doctor_id && l.start_date <= apt.appointment_date && apt.appointment_date <= l.end_date
-          ? { ...l, rescheduled_count: l.rescheduled_count + 1 }
-          : l,
-      ),
-      notifications: [n, ...s.notifications],
-      auditLogs: [
-        audit('RESCHEDULE_APPOINTMENT', 'appointment', apt.booking_ref, {
-          from: `${apt.appointment_date} ${apt.time_slot}`,
-          to: `${newDate} ${newSlot}`,
-          doctor: doctorName,
-          reason,
-        }),
-        ...s.auditLogs,
-      ],
-    }));
-  };
+      rescheduleAppointment: async (id, newDate, newSlot, doctorId, reason) => {
+        const apt = find('appointments', id) as Appointment | undefined;
+        const doctor = find('doctors', doctorId) as Doctor | undefined;
+        if (!apt || !doctor) throw new Error('Booking or doctor not found.');
+        const first = apt.patient_name.split(' ')[0];
+        check(
+          await db().rpc('reschedule_appointment', {
+            p_appointment_id: id,
+            p_doctor_id: doctorId,
+            p_date: newDate,
+            p_slot: newSlot,
+            p_reason: reason,
+            p_message: `Dear ${first} ji, your appointment ${apt.booking_ref} at Maya Hospital has moved to ${newDate} at ${newSlot} with ${doctor.name}. Reason: ${reason}`,
+          }),
+        );
+        await refresh(['appointments', 'notifications']);
+      },
 
-  const cancelAppointment: HospitalContextType['cancelAppointment'] = (id, reason) => {
-    const apt = store.appointments.find((a) => a.id === id);
-    if (!apt) return;
-    const n = notice(
-      apt.patient_name,
-      apt.patient_phone,
-      'general',
-      `Dear ${apt.patient_name}, your appointment ${apt.booking_ref} at Maya Hospital has been cancelled. ${reason}`,
-    );
-    update((s) => ({
-      ...s,
-      appointments: s.appointments.map((a) =>
-        a.id === id ? { ...a, appointment_status: 'Cancelled', notes: [a.notes, `Cancelled: ${reason}`].filter(Boolean).join(' · ') } : a,
-      ),
-      notifications: [n, ...s.notifications],
-      auditLogs: [audit('CANCEL_APPOINTMENT', 'appointment', apt.booking_ref, { reason }), ...s.auditLogs],
-    }));
-  };
+      cancelAppointment: async (id, reason) => {
+        const apt = find('appointments', id) as Appointment | undefined;
+        if (!apt) throw new Error('Booking not found.');
+        const first = apt.patient_name.split(' ')[0];
+        check(
+          await db().rpc('cancel_appointment', {
+            p_appointment_id: id,
+            p_reason: reason,
+            p_message: `Dear ${first} ji, your appointment ${apt.booking_ref} at Maya Hospital has been cancelled. ${reason}`,
+          }),
+        );
+        await refresh(['appointments', 'notifications']);
+      },
 
-  const recordDoctorAbsence: HospitalContextType['recordDoctorAbsence'] = (doctorId, reason, leaveType) => {
-    const doc = store.doctors.find((d) => d.id === doctorId);
-    if (!doc) return;
-    const day = todayIso();
-    const affected = store.appointments.filter(
-      (a) => a.doctor_id === doctorId && a.appointment_date === day && a.appointment_status !== 'Cancelled',
-    ).length;
-    const leave: DoctorLeave = {
-      id: uid('leave'),
-      doctor_id: doctorId,
-      doctor_name: doc.name,
-      department_name: doc.department_name,
-      start_date: day,
-      end_date: day,
-      reason,
-      leave_type: leaveType,
-      status: 'approved',
-      affected_appointments_count: affected,
-      rescheduled_count: 0,
-      created_at: new Date().toISOString(),
+      recordDoctorAbsence: async (doctorId, reason, leaveType) => {
+        check(await db().rpc('record_doctor_absence', { p_doctor_id: doctorId, p_reason: reason, p_leave_type: leaveType }));
+        await refresh(['doctors']);
+      },
+
+      markDoctorPresent: async (doctorId) => {
+        check(await db().rpc('mark_doctor_present', { p_doctor_id: doctorId }));
+        await refresh(['doctors']);
+      },
+
+      registerPatient: async (data) => {
+        const row = check(
+          await db()
+            .from('patients')
+            .insert({
+              full_name: data.full_name,
+              phone: data.phone,
+              email: data.email ?? null,
+              gender: data.gender,
+              age: data.age,
+              blood_group: data.blood_group ?? null,
+              address: data.address ?? null,
+              emergency_contact: data.emergency_contact ?? null,
+              emergency_phone: data.emergency_phone ?? null,
+            })
+            .select()
+            .single(),
+        ) as Patient;
+        put('patients', row);
+        return row;
+      },
+
+      registerAdmission: async (a) => {
+        const row = check(
+          await db()
+            .from('admissions')
+            .insert({
+              patient_id: a.patient_id,
+              patient_name: a.patient_name,
+              patient_phone: a.patient_phone,
+              attending_doctor_name: a.attending_doctor_name,
+              department_name: a.department_name,
+              ward_or_room: a.ward_or_room,
+              expected_discharge_date: a.expected_discharge_date || null,
+              discharge_notes: a.discharge_notes ?? null,
+            })
+            .select()
+            .single(),
+        ) as Admission;
+        put('admissions', row);
+      },
+
+      recordDischarge: async (admissionId, notes) => {
+        const row = check(
+          await db()
+            .from('admissions')
+            .update({ admission_status: 'Discharged', actual_discharge_date: new Date().toISOString(), discharge_notes: notes || null })
+            .eq('id', admissionId)
+            .eq('admission_status', 'Admitted')
+            .select()
+            .single(),
+        ) as Admission;
+        put('admissions', row);
+      },
+
+      recordPayment: async (p) => {
+        const row = check(
+          await db()
+            .from('payments')
+            .insert({
+              appointment_id: p.appointment_id ?? null,
+              patient_name: p.patient_name,
+              patient_phone: p.patient_phone,
+              amount: p.amount,
+              payment_method: p.payment_method,
+              transaction_ref: p.transaction_ref ?? null,
+              collected_by: desk,
+            })
+            .select()
+            .single(),
+        ) as PaymentRecord;
+        put('payments', row);
+        return row;
+      },
+
+      updateInquiryStatus: async (id, status) => {
+        const inq = find('inquiries', id) as Inquiry | undefined;
+        const row = check(
+          await db()
+            .from('inquiries')
+            .update({ status, ...(status !== 'New' && !inq?.assigned_to ? { assigned_to: desk } : {}) })
+            .eq('id', id)
+            .select()
+            .single(),
+        ) as Inquiry;
+        put('inquiries', row);
+      },
+
+      replyToSupport: async (ticketId, text) => {
+        const ticket = find('supportMessages', ticketId) as SupportMessage | undefined;
+        if (!ticket || !text.trim()) return;
+        check(await db().rpc('reply_to_support', { p_phone: ticket.phone, p_message: text.trim() }));
+        await refresh(['supportMessages']);
+      },
+
+      resolveSupport: async (ticketId) => {
+        const ticket = find('supportMessages', ticketId) as SupportMessage | undefined;
+        if (!ticket) return;
+        check(await db().from('support_messages').update({ status: 'Resolved' }).eq('phone', ticket.phone));
+        await refresh(['supportMessages']);
+      },
+
+      sendWhatsAppNotification: async (recipient, phone, type, message) => {
+        const row = check(
+          await db()
+            .from('notifications')
+            .insert({ recipient_name: recipient, phone_number: phone, template_type: type, message_content: message })
+            .select()
+            .single(),
+        ) as NotificationRecord;
+        put('notifications', row);
+      },
     };
-    update((s) => ({
-      ...s,
-      doctors: s.doctors.map((d) => (d.id === doctorId ? { ...d, is_available_today: false } : d)),
-      doctorLeaves: [leave, ...s.doctorLeaves],
-      auditLogs: [audit('MARK_DOCTOR_ABSENT', 'doctor_leave', leave.id, { doctor: doc.name, reason, affected }), ...s.auditLogs],
-    }));
-  };
-
-  const markDoctorPresent: HospitalContextType['markDoctorPresent'] = (doctorId) => {
-    const doc = store.doctors.find((d) => d.id === doctorId);
-    if (!doc) return;
-    const day = todayIso();
-    update((s) => ({
-      ...s,
-      doctors: s.doctors.map((d) => (d.id === doctorId ? { ...d, is_available_today: true } : d)),
-      doctorLeaves: s.doctorLeaves.map((l) =>
-        l.doctor_id === doctorId && l.start_date <= day && day <= l.end_date && l.status === 'approved'
-          ? { ...l, status: 'cancelled' }
-          : l,
-      ),
-      auditLogs: [audit('MARK_DOCTOR_PRESENT', 'doctor', doctorId, { doctor: doc.name }), ...s.auditLogs],
-    }));
-  };
-
-  const registerPatient: HospitalContextType['registerPatient'] = (data) => {
-    const patient: Patient = {
-      ...data,
-      id: uid('pat'),
-      patient_id_display: nextRef(store.patients.map((p) => p.patient_id_display), `MH-${new Date().getFullYear()}-`, 104),
-      total_visits: 0,
-      created_at: new Date().toISOString(),
-    };
-    update((s) => ({
-      ...s,
-      patients: [patient, ...s.patients],
-      auditLogs: [audit('REGISTER_PATIENT', 'patient', patient.patient_id_display, { name: patient.full_name }), ...s.auditLogs],
-    }));
-    return patient;
-  };
-
-  const registerAdmission: HospitalContextType['registerAdmission'] = (admission) => {
-    const adm: Admission = {
-      ...admission,
-      id: uid('adm'),
-      admission_number: nextRef(store.admissions.map((a) => a.admission_number), `ADM-${new Date().getFullYear()}-`, 81),
-    };
-    update((s) => ({
-      ...s,
-      admissions: [adm, ...s.admissions],
-      auditLogs: [
-        audit('REGISTER_INPATIENT_ADMISSION', 'admission', adm.admission_number, { patient: adm.patient_name, ward: adm.ward_or_room }),
-        ...s.auditLogs,
-      ],
-    }));
-  };
-
-  const recordDischarge: HospitalContextType['recordDischarge'] = (admissionId, notes) => {
-    const adm = store.admissions.find((a) => a.id === admissionId);
-    if (!adm) return;
-    update((s) => ({
-      ...s,
-      admissions: s.admissions.map((a) =>
-        a.id === admissionId
-          ? { ...a, admission_status: 'Discharged', actual_discharge_date: new Date().toISOString(), discharge_notes: notes }
-          : a,
-      ),
-      auditLogs: [audit('DISCHARGE_INPATIENT', 'admission', adm.admission_number, { notes }), ...s.auditLogs],
-    }));
-  };
-
-  const recordPayment: HospitalContextType['recordPayment'] = (payment) => {
-    const pay: PaymentRecord = {
-      ...payment,
-      id: uid('pay'),
-      receipt_number: nextRef(store.payments.map((p) => p.receipt_number), 'REC-', 8291),
-      payment_date: new Date().toISOString(),
-    };
-    update((s) => ({
-      ...s,
-      payments: [pay, ...s.payments],
-      auditLogs: [
-        audit('RECORD_COUNTER_PAYMENT', 'payment', pay.receipt_number, { amount: pay.amount, method: pay.payment_method }),
-        ...s.auditLogs,
-      ],
-    }));
-    return pay;
-  };
-
-  const updateInquiryStatus: HospitalContextType['updateInquiryStatus'] = (id, status) => {
-    update((s) => ({
-      ...s,
-      inquiries: s.inquiries.map((i) => (i.id === id ? { ...i, status } : i)),
-      auditLogs: [audit('UPDATE_INQUIRY_STATUS', 'inquiry', id, { status }), ...s.auditLogs],
-    }));
-  };
-
-  const replyToSupport: HospitalContextType['replyToSupport'] = (ticketId, text) => {
-    const ticket = store.supportMessages.find((m) => m.id === ticketId);
-    if (!ticket || !text.trim()) return;
-    const reply: SupportMessage = {
-      id: uid('sup'),
-      patient_name: ticket.patient_name,
-      phone: ticket.phone,
-      channel: ticket.channel,
-      message: text.trim(),
-      is_incoming: false,
-      status: 'Replied',
-      created_at: new Date().toISOString(),
-    };
-    update((s) => ({
-      ...s,
-      supportMessages: [
-        ...s.supportMessages.map((m) => (m.phone === ticket.phone && m.status === 'Open' ? { ...m, status: 'Replied' as const } : m)),
-        reply,
-      ],
-      auditLogs: [audit('REPLY_SUPPORT_TICKET', 'support', ticketId, { patient: ticket.patient_name }), ...s.auditLogs],
-    }));
-  };
-
-  const resolveSupport: HospitalContextType['resolveSupport'] = (ticketId) => {
-    const ticket = store.supportMessages.find((m) => m.id === ticketId);
-    if (!ticket) return;
-    update((s) => ({
-      ...s,
-      supportMessages: s.supportMessages.map((m) => (m.phone === ticket.phone ? { ...m, status: 'Resolved' as const } : m)),
-      auditLogs: [audit('RESOLVE_SUPPORT_TICKET', 'support', ticketId, { patient: ticket.patient_name }), ...s.auditLogs],
-    }));
-  };
-
-  const value: HospitalContextType = {
-    ...store,
-    ready,
-    bookAppointment,
-    updateAppointmentStatus,
-    updatePaymentStatus,
-    rescheduleAppointment,
-    cancelAppointment,
-    recordDoctorAbsence,
-    markDoctorPresent,
-    registerPatient,
-    registerAdmission,
-    recordDischarge,
-    recordPayment,
-    updateInquiryStatus,
-    replyToSupport,
-    resolveSupport,
-    sendWhatsAppNotification,
-  };
+  }, [store, ready, loadError, reload, report, notice, desk, put, refresh]);
 
   return <HospitalContext.Provider value={value}>{children}</HospitalContext.Provider>;
 }

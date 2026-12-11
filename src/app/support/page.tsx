@@ -40,17 +40,25 @@ function toThreads(all: SupportMessage[]): Thread[] {
 }
 
 export default function SupportPage() {
-  const { supportMessages, replyToSupport, resolveSupport } = useHospital();
+  const { supportMessages, replyToSupport, resolveSupport, report } = useHospital();
   const threads = useMemo(() => toThreads(supportMessages), [supportMessages]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [reply, setReply] = useState('');
   const active = threads.find((t) => t.id === activeId) ?? threads[0];
   const openCount = threads.filter((t) => t.status === 'Open').length;
 
-  const send = () => {
-    if (!active || !reply.trim()) return;
-    replyToSupport(active.id, reply);
-    setReply('');
+  const [sending, setSending] = useState(false);
+  const send = async () => {
+    if (!active || !reply.trim() || sending) return;
+    setSending(true);
+    try {
+      await replyToSupport(active.id, reply);
+      setReply('');
+    } catch (e) {
+      report(e);
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -151,11 +159,11 @@ export default function SupportPage() {
                 />
                 <div className={styles.composeActions}>
                   {active.status !== 'Resolved' && (
-                    <Button variant="ghost" onClick={() => resolveSupport(active.id)}>
+                    <Button variant="ghost" onClick={() => resolveSupport(active.id).catch(report)}>
                       Mark resolved
                     </Button>
                   )}
-                  <Button variant="primary" type="submit" icon="send-white" disabled={!reply.trim()}>
+                  <Button variant="primary" type="submit" icon="send-white" disabled={!reply.trim() || sending}>
                     Send reply
                   </Button>
                 </div>

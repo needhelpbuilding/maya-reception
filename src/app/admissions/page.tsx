@@ -131,7 +131,7 @@ function AdmitDialog({ onClose }: { onClose: () => void }) {
       title="New admission"
       description="Admit a registered patient to a ward or room."
       onClose={onClose}
-      onSubmit={() => {
+      onSubmit={async () => {
         if (!p || !d) return;
         const room = ward.trim();
         if (!room) return setError('Enter the ward and bed.');
@@ -139,14 +139,13 @@ function AdmitDialog({ onClose }: { onClose: () => void }) {
         if (clash) return setError(`${room} is occupied by ${clash.patient_name}.`);
         if (admittedNow.some((a) => a.patient_id === p.id)) return setError(`${p.full_name} is already admitted.`);
         if (isIcu(room) && admittedNow.filter((a) => isIcu(a.ward_or_room)).length >= ICU_BEDS) return setError('All ICU beds are occupied.');
-        registerAdmission({
+        await registerAdmission({
           patient_id: p.id,
           patient_name: p.full_name,
           patient_phone: p.phone,
           attending_doctor_name: d.name,
           department_name: d.department_name,
           ward_or_room: room,
-          admission_date: new Date().toISOString(),
           expected_discharge_date: expected || undefined,
           admission_status: 'Admitted',
           discharge_notes: notes.trim() || undefined,
@@ -199,8 +198,8 @@ function DischargeDialog({ admission, onClose }: { admission: Admission | null; 
       title={admission ? `Discharge ${admission.patient_name}` : ''}
       description={admission ? `${admission.admission_number} · ${admission.ward_or_room} · admitted ${formatDay(admission.admission_date)}` : undefined}
       onClose={onClose}
-      onSubmit={() => {
-        if (admission) recordDischarge(admission.id, notes.trim());
+      onSubmit={async () => {
+        if (admission) await recordDischarge(admission.id, notes.trim());
         onClose();
       }}
       footer={

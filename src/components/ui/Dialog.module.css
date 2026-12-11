@@ -85,6 +85,24 @@
   overflow-y: auto;
 }
 
+.error {
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-radius: var(--radius-small);
+  background: var(--bad-bg);
+  color: var(--bad-fg);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.footSet {
+  display: contents;
+}
+
+.foot[aria-busy] {
+  cursor: progress;
+}
+
 .foot {
   display: flex;
   flex-wrap: wrap;

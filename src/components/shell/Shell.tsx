@@ -4,7 +4,9 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
+import { useStaff } from '@/components/auth/ReceptionGate';
 import Icon from '@/components/ui/Icon';
+import { Button } from '@/components/ui/kit';
 import { useHospital } from '@/lib/HospitalContext';
 import GlobalSearch from './GlobalSearch';
 import { EMERGENCY_PHONE, NAV, navIcon } from './nav';
@@ -25,7 +27,8 @@ function Brand() {
 
 export default function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { ready } = useHospital();
+  const { ready, loadError, reload, notice, dismissNotice } = useHospital();
+  const staff = useStaff();
   const [menuOpen, setMenuOpen] = useState(false);
   const [now, setNow] = useState<Date | null>(null);
 
@@ -94,7 +97,15 @@ export default function Shell({ children }: { children: ReactNode }) {
               <span className={styles.emergencyNumber}>{EMERGENCY_PHONE}</span>
             </span>
           </a>
-          <p className={styles.staff}>Reception desk</p>
+          <div className={styles.staff}>
+            <p className={styles.staffWho}>
+              <span className={styles.staffName}>{staff.name || 'Reception desk'}</span>
+              <span className={styles.staffEmail}>{staff.email}</span>
+            </p>
+            <button type="button" className={styles.signOut} aria-label="Sign out" title="Sign out" onClick={() => staff.signOut()}>
+              <Icon name="nav-logout" />
+            </button>
+          </div>
         </div>
       </aside>
       {menuOpen && <button type="button" className={styles.scrim} aria-label="Close menu" onClick={() => setMenuOpen(false)} />}
@@ -108,7 +119,30 @@ export default function Shell({ children }: { children: ReactNode }) {
           </p>
           <GlobalSearch />
         </header>
-        <main className={styles.workspace}>{ready ? children : <div className={styles.loading} aria-busy="true" />}</main>
+        <main className={styles.workspace}>
+          {ready ? (
+            children
+          ) : loadError ? (
+            <div className={styles.loadError} role="alert">
+              <p>{loadError}</p>
+              <Button variant="primary" onClick={() => reload()}>
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <div className={styles.loading} aria-busy="true" />
+          )}
+        </main>
+        {notice && (
+          <div className={styles.toast} role="alert">
+            <p>{notice}</p>
+            <button type="button" onClick={dismissNotice} aria-label="Dismiss">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

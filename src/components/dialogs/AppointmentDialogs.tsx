@@ -52,9 +52,9 @@ function BookForm({ onClose, patientId }: { onClose: () => void; patientId?: str
       title="Book appointment"
       description="The booking is confirmed straight away. Collect the fee at check-in."
       onClose={onClose}
-      onSubmit={() => {
+      onSubmit={async () => {
         if (!chosenSlot || doctorAway || existing) return;
-        bookAppointment({ patient_id: patient, doctor_id: doctor, appointment_date: date, time_slot: chosenSlot, notes: notes.trim() || undefined });
+        await bookAppointment({ patient_id: patient, doctor_id: doctor, appointment_date: date, time_slot: chosenSlot, notes: notes.trim() || undefined });
         onClose();
       }}
       footer={
@@ -149,9 +149,9 @@ function RescheduleForm({ apt, onClose }: { apt: Appointment; onClose: () => voi
       title={`Reschedule ${apt.booking_ref}`}
       description={`${apt.patient_name} · now ${formatDay(apt.appointment_date)} at ${apt.time_slot} with ${apt.doctor_name}. The patient gets a WhatsApp message with the new time.`}
       onClose={onClose}
-      onSubmit={() => {
+      onSubmit={async () => {
         if (!chosenSlot || doctorAway) return;
-        rescheduleAppointment(apt.id, date, chosenSlot, doctor, reason.trim() || 'Changed at reception');
+        await rescheduleAppointment(apt.id, date, chosenSlot, doctor, reason.trim() || 'Changed at reception');
         onClose();
       }}
       footer={
@@ -208,8 +208,8 @@ export function CancelDialog({ appointment, onClose }: { appointment: Appointmen
       title={appointment ? `Cancel ${appointment.booking_ref}?` : ''}
       description={appointment ? `${appointment.patient_name} · ${formatDay(appointment.appointment_date)} at ${appointment.time_slot}. The patient gets a WhatsApp message.` : undefined}
       onClose={onClose}
-      onSubmit={() => {
-        if (appointment) cancelAppointment(appointment.id, reason.trim());
+      onSubmit={async () => {
+        if (appointment) await cancelAppointment(appointment.id, reason.trim());
         onClose();
       }}
       footer={
@@ -248,9 +248,9 @@ function MessageForm({ apt, onClose }: { apt: Appointment; onClose: () => void }
       title="Send appointment update"
       description={`WhatsApp to ${apt.patient_name} · ${apt.patient_phone}`}
       onClose={onClose}
-      onSubmit={() => {
+      onSubmit={async () => {
         if (!text.trim()) return;
-        sendWhatsAppNotification(apt.patient_name, apt.patient_phone, 'appointment_confirmation', text.trim());
+        await sendWhatsAppNotification(apt.patient_name, apt.patient_phone, 'appointment_confirmation', text.trim());
         onClose();
       }}
       footer={

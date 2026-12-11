@@ -22,7 +22,7 @@ export default function AppointmentsPage() {
 
 function AppointmentsView({ q: initialQuery, day }: { q: string; day: string | null }) {
   const today = useToday();
-  const { appointments, doctors, updateAppointmentStatus, updatePaymentStatus } = useHospital();
+  const { appointments, doctors, updateAppointmentStatus, updatePaymentStatus, report } = useHospital();
   const [query, setQuery] = useState(initialQuery);
   const [date, setDate] = useState(day ?? today);
   const [doctor, setDoctor] = useState('all');
@@ -124,7 +124,7 @@ function AppointmentsView({ q: initialQuery, day }: { q: string; day: string | n
                           <IconButton
                             icon="action-check"
                             label={`Check in ${a.patient_name}`}
-                            onClick={() => updateAppointmentStatus(a.id, 'Checked In')}
+                            onClick={() => updateAppointmentStatus(a.id, 'Checked In').catch(report)}
                           />
                         )}
                         <IconButton icon="action-send" label={`Send update to ${a.patient_name}`} onClick={() => setMessaging(a)} />
@@ -147,7 +147,7 @@ function AppointmentsView({ q: initialQuery, day }: { q: string; day: string | n
       <CollectDialog
         appointment={collecting}
         onClose={() => setCollecting(null)}
-        onCollect={(m) => collecting && updatePaymentStatus(collecting.id, 'Paid', m)}
+        onCollect={(m) => (collecting ? updatePaymentStatus(collecting.id, 'Paid', m) : Promise.resolve())}
       />
     </>
   );
@@ -160,7 +160,7 @@ function CollectDialog({
 }: {
   appointment: Appointment | null;
   onClose: () => void;
-  onCollect: (m: Method) => void;
+  onCollect: (m: Method) => Promise<void>;
 }) {
   const [method, setMethod] = useState<Method>('Cash');
   return (
@@ -169,8 +169,8 @@ function CollectDialog({
       title={appointment ? `Collect ${rupees(appointment.consultation_fee)}` : ''}
       description={appointment ? `${appointment.patient_name} · ${appointment.booking_ref} · ${appointment.doctor_name}. A receipt is added to Billing.` : undefined}
       onClose={onClose}
-      onSubmit={() => {
-        onCollect(method);
+      onSubmit={async () => {
+        await onCollect(method);
         onClose();
       }}
       footer={

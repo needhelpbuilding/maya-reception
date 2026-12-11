@@ -121,10 +121,104 @@
 }
 
 .staff {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin: 20px -24px 0;
-  padding: 22px 28px 0;
+  padding: 18px 16px 0 28px;
   border-top: 1px solid rgba(207, 229, 247, 0.14);
+}
+
+.staffWho {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.staffName {
+  overflow: hidden;
   font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.staffEmail {
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--mist-100);
+  font-family: var(--font-alt);
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.signOut {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  transition: background-color 160ms ease;
+}
+
+.signOut:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.signOut:focus-visible {
+  outline-color: var(--sky-200);
+}
+
+.loadError {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+  max-width: 560px;
+  padding: 28px 32px;
+  border-radius: var(--radius-panel);
+  background: var(--grad-soft);
+  color: var(--navy-900);
+  font-size: 16px;
+}
+
+.toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 70;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: min(440px, calc(100vw - 48px));
+  padding: 14px 12px 14px 18px;
+  border-radius: var(--radius-control);
+  background: var(--navy-900);
+  color: var(--white);
+  font-size: 14px;
+  line-height: 1.45;
+  box-shadow: var(--shadow-pop);
+}
+
+.toast button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--mist-100);
+}
+
+.toast button:hover {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .mobileBar,

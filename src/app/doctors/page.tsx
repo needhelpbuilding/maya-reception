@@ -20,7 +20,7 @@ const LEAVE_TYPES: { value: DoctorLeave['leave_type']; label: string }[] = [
 ];
 
 export default function DoctorsPage() {
-  const { doctors, appointments, markDoctorPresent } = useHospital();
+  const { doctors, appointments, markDoctorPresent, report } = useHospital();
   const today = useToday();
   const [query, setQuery] = useState('');
   const [marking, setMarking] = useState(false);
@@ -105,7 +105,7 @@ export default function DoctorsPage() {
                   </div>
                 </dl>
                 {!d.is_available_today && (
-                  <button type="button" className={`${ui.link} ${styles.back}`} onClick={() => markDoctorPresent(d.id)}>
+                  <button type="button" className={`${ui.link} ${styles.back}`} onClick={() => markDoctorPresent(d.id).catch(report)}>
                     Mark back on duty
                   </button>
                 )}
@@ -147,9 +147,9 @@ function AbsenceForm({ onClose, onMarked }: { onClose: () => void; onMarked: (ha
       title="Mark doctor absent today"
       description="The doctor is shown as absent across reception, and today’s bookings with them are listed for rescheduling."
       onClose={onClose}
-      onSubmit={() => {
+      onSubmit={async () => {
         if (!doctor) return;
-        recordDoctorAbsence(doctor, reason.trim() || LEAVE_TYPES.find((t) => t.value === type)!.label, type);
+        await recordDoctorAbsence(doctor, reason.trim() || LEAVE_TYPES.find((t) => t.value === type)!.label, type);
         onMarked(affected > 0);
       }}
       footer={

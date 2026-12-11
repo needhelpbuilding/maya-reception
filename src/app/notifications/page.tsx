@@ -120,10 +120,10 @@ function RemindersDialog({ onClose }: { onClose: () => void }) {
       title="Send appointment reminders"
       description="Each patient gets their doctor, date and time on WhatsApp."
       onClose={onClose}
-      onSubmit={() => {
+      onSubmit={async () => {
         for (const a of chosen) {
           const first = a.patient_name.split(' ')[0];
-          sendWhatsAppNotification(
+          await sendWhatsAppNotification(
             a.patient_name,
             a.patient_phone,
             'reminder',

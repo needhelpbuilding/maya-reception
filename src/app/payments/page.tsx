@@ -141,19 +141,17 @@ function RecordDialog({ onClose, onRecorded }: { onClose: () => void; onRecorded
       title="Record collection"
       description="For fees paid at the counter outside a booking, such as tests or IPD deposits."
       onClose={onClose}
-      onSubmit={() => {
+      onSubmit={async () => {
         const value = Number(amount);
         if (!p) return;
         if (!Number.isFinite(value) || value <= 0) return setError('Enter the amount received.');
         if (method !== 'Cash' && !ref.trim()) return setError(`Enter the ${method} transaction reference.`);
-        const saved = recordPayment({
+        const saved = await recordPayment({
           patient_name: p.full_name,
           patient_phone: p.phone,
           amount: Math.round(value),
           payment_method: method,
-          payment_status: 'Completed',
           transaction_ref: ref.trim() || `CASH-${Date.now().toString().slice(-6)}`,
-          collected_by: 'Reception desk',
         });
         onClose();
         onRecorded(saved);
