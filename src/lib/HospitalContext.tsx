@@ -9,6 +9,7 @@ import type {
   Admission,
   Appointment,
   AppointmentStatus,
+  BookingEnquiry,
   Doctor,
   DoctorLeave,
   Inquiry,
@@ -16,6 +17,7 @@ import type {
   Patient,
   PaymentRecord,
   PaymentStatus,
+  SlotSuggestion,
   SupportMessage,
 } from '@/types';
 
@@ -37,6 +39,7 @@ interface Store {
   admissions: Admission[];
   payments: PaymentRecord[];
   inquiries: Inquiry[];
+  enquiries: BookingEnquiry[];
   supportMessages: SupportMessage[];
   notifications: NotificationRecord[];
 }
@@ -69,6 +72,15 @@ interface HospitalContextType extends Store {
     payment: Omit<PaymentRecord, 'id' | 'receipt_number' | 'payment_date' | 'payment_status' | 'collected_by'>,
   ) => Promise<PaymentRecord>;
   updateInquiryStatus: (id: string, status: Inquiry['status']) => Promise<void>;
+  /** The free slot nearest to what the patient asked for, or null. */
+  suggestSlot: (enquiryId: string, doctorId?: string, date?: string) => Promise<SlotSuggestion | null>;
+  /** Registers the patient if needed, books the slot and queues their WhatsApp message. */
+  confirmEnquiry: (
+    enquiryId: string,
+    slot: { doctorId: string; date: string; slot: string; gender?: Patient['gender'] },
+  ) => Promise<Appointment>;
+  markEnquiryContacted: (enquiryId: string) => Promise<void>;
+  closeEnquiry: (enquiryId: string, reason: string) => Promise<void>;
   replyToSupport: (ticketId: string, text: string) => Promise<void>;
   resolveSupport: (ticketId: string) => Promise<void>;
   sendWhatsAppNotification: (
@@ -88,6 +100,7 @@ const EMPTY: Store = {
   admissions: [],
   payments: [],
   inquiries: [],
+  enquiries: [],
   supportMessages: [],
   notifications: [],
 };
@@ -140,7 +153,7 @@ async function fetchTable(table: Table): Promise<Store[Table]> {
   const since = dayFromToday(-90);
   switch (table) {
     case 'doctors':
-      return rows(await db.from('doctors').select('*').order('name'));
+      return rows(await db.from('doctors').select('*, schedules:doctor_schedules(weekday, weeks_of_month, start_time, end_time, slot_minutes)').order('name'));
     case 'patients':
       return rows(await db.from('patients').select('*').order('created_at', { ascending: false }).limit(5000));
     case 'appointments':
@@ -158,6 +171,8 @@ async function fetchTable(table: Table): Promise<Store[Table]> {
       return rows(await db.from('payments').select('*').gte('payment_date', since).order('payment_date', { ascending: false }).limit(5000));
     case 'inquiries':
       return rows(await db.from('inquiries').select('*').order('created_at', { ascending: false }).limit(500));
+    case 'enquiries':
+      return rows(await db.from('booking_enquiries').select('*').order('created_at', { ascending: false }).limit(500));
     case 'supportMessages':
       return rows(await db.from('support_messages').select('*').order('created_at', { ascending: false }).limit(1000));
     case 'notifications':
@@ -165,7 +180,7 @@ async function fetchTable(table: Table): Promise<Store[Table]> {
   }
 }
 
-const ALL: Table[] = ['doctors', 'patients', 'appointments', 'admissions', 'payments', 'inquiries', 'supportMessages', 'notifications'];
+const ALL: Table[] = ['doctors', 'patients', 'appointments', 'admissions', 'payments', 'inquiries', 'enquiries', 'supportMessages', 'notifications'];
 
 export function HospitalProvider({ children }: { children: React.ReactNode }) {
   const staff = useStaff();
@@ -423,6 +438,48 @@ export function HospitalProvider({ children }: { children: React.ReactNode }) {
             .single(),
         ) as Inquiry;
         put('inquiries', row);
+      },
+
+      suggestSlot: async (enquiryId, doctorId, date) => {
+        const list = check(
+          await db().rpc('suggest_enquiry_slot', { p_enquiry_id: enquiryId, p_doctor_id: doctorId ?? null, p_date: date ?? null }),
+        ) as SlotSuggestion[];
+        return list[0] ?? null;
+      },
+
+      confirmEnquiry: async (enquiryId, { doctorId, date, slot, gender }) => {
+        const row = check(
+          await db().rpc('confirm_booking_enquiry', {
+            p_enquiry_id: enquiryId,
+            p_handled_by: desk,
+            p_doctor_id: doctorId,
+            p_date: date,
+            p_slot: slot,
+            p_gender: gender ?? null,
+          }),
+        ) as Appointment;
+        await refresh(['enquiries', 'appointments', 'patients', 'notifications']);
+        return row;
+      },
+
+      markEnquiryContacted: async (enquiryId) => {
+        const row = check(
+          await db()
+            .from('booking_enquiries')
+            .update({ status: 'Contacted', handled_by: desk })
+            .eq('id', enquiryId)
+            .eq('status', 'New')
+            .select()
+            .single(),
+        ) as BookingEnquiry;
+        put('enquiries', row);
+      },
+
+      closeEnquiry: async (enquiryId, reason) => {
+        const row = check(
+          await db().rpc('close_booking_enquiry', { p_enquiry_id: enquiryId, p_handled_by: desk, p_reason: reason }),
+        ) as BookingEnquiry;
+        put('enquiries', row);
       },
 
       replyToSupport: async (ticketId, text) => {

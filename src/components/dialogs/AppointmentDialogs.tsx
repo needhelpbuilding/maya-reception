@@ -6,7 +6,7 @@ import Select from '@/components/ui/Select';
 import { Button, Empty, Field, ui } from '@/components/ui/kit';
 import { impactedBookings, useHospital } from '@/lib/HospitalContext';
 import { dayFromToday, formatDay, rupees, todayIso } from '@/lib/dates';
-import { slotsFor } from '@/lib/status';
+import { slotsFor, visitingDays } from '@/lib/status';
 import type { Appointment } from '@/types';
 
 /* ---------- Book ---------- */
@@ -111,7 +111,7 @@ function BookForm({ onClose, patientId }: { onClose: () => void; patientId?: str
         <Field label="Reason for visit" full>
           <textarea className={ui.textarea} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
         </Field>
-        {doc && <p className={`${ui.hint} ${ui.full}`}>Consultation fee {rupees(doc.consultation_fee)} · OPD {doc.opd_timings}</p>}
+        {doc && <p className={`${ui.hint} ${ui.full}`}>Consultation fee {rupees(doc.consultation_fee)} · {visitingDays(doc)}, {doc.opd_timings}</p>}
       </div>
     </Dialog>
   );

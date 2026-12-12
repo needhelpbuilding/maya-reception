@@ -1,3 +1,11 @@
+.bookForm {
+  margin-top: 24px;
+}
+
+.section {
+  margin: 48px 0 16px;
+}
+
 .excerpt {
   display: -webkit-box;
   overflow: hidden;

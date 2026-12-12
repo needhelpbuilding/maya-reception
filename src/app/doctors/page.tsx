@@ -8,7 +8,7 @@ import Select from '@/components/ui/Select';
 import { Badge, Button, Empty, Field, PageHead, SearchField, ui } from '@/components/ui/kit';
 import { impactedBookings, useHospital, useToday } from '@/lib/HospitalContext';
 import { rupees } from '@/lib/dates';
-import { initials, isActive } from '@/lib/status';
+import { initials, isActive, visitingDays } from '@/lib/status';
 import type { DoctorLeave } from '@/types';
 import styles from './doctors.module.css';
 
@@ -91,7 +91,7 @@ export default function DoctorsPage() {
                 <dl className={styles.facts}>
                   <div>
                     <dt>OPD hours</dt>
-                    <dd className={styles.hours}>{d.opd_timings}</dd>
+                    <dd className={styles.hours}>{visitingDays(d)}, {d.opd_timings}</dd>
                   </div>
                   <div>
                     <dt>Consultation</dt>

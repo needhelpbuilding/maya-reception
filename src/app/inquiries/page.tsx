@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import BookingEnquiries from '@/components/enquiries/BookingEnquiries';
 import Dialog from '@/components/ui/Dialog';
 import Icon from '@/components/ui/Icon';
 import { Badge, Button, Empty, PageHead, SearchField, ui, type Tone } from '@/components/ui/kit';
@@ -33,8 +34,11 @@ export default function InquiriesPage() {
 
   return (
     <>
-      <PageHead title="Website inquiries" />
+      <PageHead title="Website enquiries" />
 
+      <BookingEnquiries />
+
+      <h2 className={`${ui.sectionTitle} ${styles.section}`}>General inquiries</h2>
       <div className={ui.toolbar}>
         <SearchField value={query} onChange={setQuery} placeholder="Search by sender, phone or topic" />
       </div>

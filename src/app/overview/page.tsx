@@ -5,14 +5,14 @@ import { useMemo, useState } from 'react';
 import { BookAppointmentDialog, ImpactedDialog } from '@/components/dialogs/AppointmentDialogs';
 import RegisterPatientDialog from '@/components/dialogs/RegisterPatientDialog';
 import Icon from '@/components/ui/Icon';
-import { Badge, Button, Empty, Metrics, PageHead, ui } from '@/components/ui/kit';
+import { Badge, Button, ButtonLink, Empty, Metrics, PageHead, ui } from '@/components/ui/kit';
 import { impactedBookings, useHospital, useToday } from '@/lib/HospitalContext';
 import { rupees, sameDay } from '@/lib/dates';
-import { appointmentTone, bySlot, paymentState } from '@/lib/status';
+import { appointmentTone, bySlot, isOpenEnquiry, paymentState, sitsOn } from '@/lib/status';
 import styles from './overview.module.css';
 
 export default function OverviewPage() {
-  const { appointments, doctors, payments } = useHospital();
+  const { appointments, doctors, payments, enquiries } = useHospital();
   const today = useToday();
   const [booking, setBooking] = useState(false);
   const [registering, setRegistering] = useState(false);
@@ -23,7 +23,9 @@ export default function OverviewPage() {
     [appointments, today],
   );
   const inQueue = todays.filter((a) => a.appointment_status === 'Checked In').length;
-  const onDuty = doctors.filter((d) => d.is_available_today).length;
+  const sitting = today ? doctors.filter((d) => sitsOn(d, today)) : [];
+  const onDuty = sitting.filter((d) => d.is_available_today).length;
+  const waiting = enquiries.filter(isOpenEnquiry).length;
   const collected = payments
     .filter((p) => p.payment_status === 'Completed' && sameDay(p.payment_date, today))
     .reduce((sum, p) => sum + p.amount, 0);
@@ -46,10 +48,22 @@ export default function OverviewPage() {
         items={[
           { label: 'Appointments today', value: todays.length, tone: '1' },
           { label: 'Patients in queue', value: inQueue, tone: '2' },
-          { label: 'Doctors on duty', value: `${onDuty} / ${doctors.length}`, tone: '3' },
+          { label: 'Doctors on duty', value: `${onDuty} / ${sitting.length}`, tone: '3' },
           { label: 'Collected today', value: rupees(collected), tone: '4' },
         ]}
       />
+
+      {waiting > 0 && (
+        <div className={ui.banner} role="status">
+          <p className={ui.bannerText}>
+            <Icon name="calendar" />
+            {`${waiting} website booking ${waiting === 1 ? 'enquiry is' : 'enquiries are'} waiting for confirmation`}
+          </p>
+          <ButtonLink variant="primary" small href="/inquiries">
+            Review enquiries →
+          </ButtonLink>
+        </div>
+      )}
 
       {impacted.length > 0 && (
         <div className={ui.banner} role="status">
@@ -133,9 +147,15 @@ export default function OverviewPage() {
                   <span className={styles.doctorName}>{d.name}</span>
                   <span className={styles.dept}>{d.department_name}</span>
                 </span>
-                <Badge tone={d.is_available_today ? 'ok' : 'bad'} small>
-                  {d.is_available_today ? 'Available' : 'Absent today'}
-                </Badge>
+                {today && !sitsOn(d, today) ? (
+                  <Badge tone="muted" small>
+                    Not visiting today
+                  </Badge>
+                ) : (
+                  <Badge tone={d.is_available_today ? 'ok' : 'bad'} small>
+                    {d.is_available_today ? 'Available' : 'Absent today'}
+                  </Badge>
+                )}
               </li>
             ))}
           </ul>

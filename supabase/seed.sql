@@ -52,3 +52,9 @@ select setval('public.appointment_ref_seq', 9405);
 select setval('public.patient_ref_seq', 108);
 select setval('public.admission_ref_seq', 82);
 select setval('public.receipt_ref_seq', 8293);
+
+-- The demo doctors sit every day in the hours shown on their card.
+insert into public.doctor_schedules (doctor_id, weekday, start_time, end_time)
+select d.id, day, split_part(d.opd_timings, ' - ', 1)::time, split_part(d.opd_timings, ' - ', 2)::time
+from public.doctors d cross join generate_series(0, 6) as day
+where d.department_slug is null;

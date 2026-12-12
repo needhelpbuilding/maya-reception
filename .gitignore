@@ -44,3 +44,7 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# Supabase CLI
+supabase/.branches/
+supabase/.temp/

@@ -1,3 +1,16 @@
+.queueNote {
+  max-width: 70ch;
+  margin-bottom: 16px;
+}
+
+.openWa {
+  display: block;
+  margin-top: 8px;
+  color: var(--navy-800);
+  font-family: var(--font-alt);
+  font-size: 13px;
+}
+
 .message {
   display: -webkit-box;
   overflow: hidden;

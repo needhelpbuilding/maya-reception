@@ -216,7 +216,7 @@ export function MfaEnrollScreen({ onVerified, onSignOut }: { onVerified: () => v
       for (const f of list?.all ?? []) {
         if (f.status === "unverified") await auth.mfa.unenroll({ factorId: f.id });
       }
-      const { data, error: err } = await auth.mfa.enroll({ factorType: "totp", friendlyName: `Reception ${new Date().toISOString().slice(0, 10)}` });
+      const { data, error: err } = await auth.mfa.enroll({ factorType: "totp", friendlyName: `Reception ${new Date().toISOString()} ${Math.random().toString(36).slice(2, 6)}` });
       if (!live) return;
       if (err || !data) {
         setError("Could not start authenticator setup. Sign out and try again.");

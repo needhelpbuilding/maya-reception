@@ -37,6 +37,8 @@ export default function WhatsAppPage() {
       .sort((a, b) => (b.sent_at ?? b.created_at).localeCompare(a.sent_at ?? a.created_at));
   }, [notifications, query]);
 
+  const queued = notifications.filter((n) => n.delivery_status === 'Queued').length;
+
   return (
     <>
       <PageHead title="WhatsApp messages">
@@ -44,6 +46,13 @@ export default function WhatsAppPage() {
           Send reminders
         </Button>
       </PageHead>
+
+      {queued > 0 && (
+        <p className={`${ui.hint} ${styles.queueNote}`}>
+          {queued} {queued === 1 ? 'message is' : 'messages are'} queued. If they stay queued, automatic WhatsApp sending is not connected yet: use “Open in
+          WhatsApp” to send them yourself.
+        </p>
+      )}
 
       <div className={ui.toolbar}>
         <SearchField value={query} onChange={setQuery} placeholder="Search messages" />
@@ -55,7 +64,7 @@ export default function WhatsAppPage() {
             <tr>
               <th style={{ width: '22%' }}>Recipient</th>
               <th style={{ width: '50%' }}>Message</th>
-              <th style={{ width: '14%' }}>Sent at</th>
+              <th style={{ width: '14%' }}>Time</th>
               <th style={{ width: '14%' }}>Delivery</th>
             </tr>
           </thead>
@@ -71,21 +80,33 @@ export default function WhatsAppPage() {
                   <td data-label="Message">
                     <span className={styles.message}>{n.message_content}</span>
                   </td>
-                  <td data-label="Sent at">
+                  <td data-label="Time">
                     <span>
                       <span className={ui.primaryText}>{formatTime(at)}</span>
                       <span className={ui.altMuted}>{formatDay(at)}</span>
                     </span>
                   </td>
                   <td data-label="Delivery">
-                    <Badge tone={DELIVERY_TONE[n.delivery_status]}>{n.delivery_status}</Badge>
+                    <span>
+                      <Badge tone={DELIVERY_TONE[n.delivery_status]}>{n.delivery_status}</Badge>
+                      {n.delivery_status === 'Queued' && (
+                        <a
+                          className={styles.openWa}
+                          href={`https://wa.me/${n.phone_number.replace(/\D/g, '')}?text=${encodeURIComponent(n.message_content)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Open in WhatsApp
+                        </a>
+                      )}
+                    </span>
                   </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
-        {rows.length === 0 && <Empty>{query.trim() ? `No message matches “${query.trim()}”.` : 'No WhatsApp messages sent yet.'}</Empty>}
+        {rows.length === 0 && <Empty>{query.trim() ? `No message matches “${query.trim()}”.` : 'No WhatsApp messages yet.'}</Empty>}
       </div>
 
       {sending && <RemindersDialog onClose={() => setSending(false)} />}

@@ -26,7 +26,7 @@ enabled = false
 [storage]
 enabled = false
 
-[inbucket]
+[local_smtp]
 enabled = false
 
 [edge_runtime]
@@ -53,7 +53,9 @@ sign_in_sign_ups = 30
 token_verifications = 30
 
 [auth.email]
-enable_signup = false
+# This switch turns email login itself on or off. Public sign-up stays blocked
+# by enable_signup = false under [auth].
+enable_signup = true
 enable_confirmations = false
 double_confirm_changes = true
 secure_password_change = true

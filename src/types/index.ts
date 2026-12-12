@@ -1,3 +1,12 @@
+/** Hours on one weekday (0 = Sunday); `weeks_of_month` null = every week. */
+export interface DoctorSchedule {
+  weekday: number;
+  weeks_of_month: number[] | null;
+  start_time: string;
+  end_time: string;
+  slot_minutes: number;
+}
+
 export interface Doctor {
   id: string;
   slug: string;
@@ -5,13 +14,14 @@ export interface Doctor {
   degrees: string;
   short_degrees?: string;
   designation: string;
-  department_id?: string;
+  department_slug?: string;
   department_name: string;
   experience?: string;
   image?: string;
   phone?: string;
   consultation_fee: number;
   opd_timings: string;
+  schedules?: DoctorSchedule[];
   is_available_today: boolean;
 }
 
@@ -124,6 +134,36 @@ export interface Inquiry {
   created_at: string;
 }
 
+/** A booking request sent from the hospital website. */
+export interface BookingEnquiry {
+  id: string;
+  enquiry_ref: string;
+  patient_name: string;
+  phone: string;
+  email?: string;
+  age: number;
+  gender: Patient['gender'] | null;
+  booked_for: 'self' | 'other';
+  department_slug: string | null;
+  concern?: string;
+  duration?: string;
+  severity?: string;
+  preferred_date: string;
+  preferred_time: string;
+  language: 'en' | 'hi';
+  status: 'New' | 'Contacted' | 'Confirmed' | 'Closed';
+  handled_by?: string;
+  closed_reason?: string;
+  appointment_id?: string;
+  created_at: string;
+}
+
+export interface SlotSuggestion {
+  doctor_id: string;
+  slot_date: string;
+  time_slot: string;
+}
+
 export interface SupportMessage {
   id: string;
   patient_name: string;
@@ -139,7 +179,7 @@ export interface NotificationRecord {
   id: string;
   recipient_name: string;
   phone_number: string;
-  template_type: 'appointment_confirmation' | 'reminder' | 'doctor_reschedule' | 'general';
+  template_type: 'enquiry_received' | 'appointment_confirmation' | 'reminder' | 'doctor_reschedule' | 'general';
   message_content: string;
   delivery_status: 'Queued' | 'Sent' | 'Delivered' | 'Read' | 'Failed';
   sent_at?: string;
