@@ -180,6 +180,11 @@ await fails(as('doc2','select send_patient_message($1,$2)',[pat.id,'x']),/Only r
 await as('founder',`update message_events set enabled=false where event='general'`); n0=await count();
 await db.query(`select private.notify_patient('general',$1,array['x'])`,[pat.id]); assert.equal(await count(),n0); ok('the founder can switch an event off');
 
+const rep=(await as('founder',`select founder_report(${today}-6,${today}) r`))[0].r; assert.equal(rep.days.length,7);
+const sum=(await db.query(`select sum(amount) s from payments where payment_status='Completed'`)).rows[0].s; assert.equal(Number(rep.collected),Number(sum)); assert.equal(rep.days.reduce((t,x)=>t+x.collected,0),rep.collected);
+assert.equal(rep.methods.reduce((t,x)=>t+x.amount,0),rep.collected); const ft=(await as('founder','select founder_today() r'))[0].r; assert.ok(ft.messages.whatsapp.waiting>0); assert.equal(ft.new_patients>=2,true);
+await fails(as('staff','select founder_today()'),/Only the founder/); await fails(as('founder',`select founder_report(${today}-6,${today})`,[],'aal1'),/Only the founder/); ok('founder totals add up, and only the founder gets them');
+
 // ---- patient app --------------------------------------------------------------
 for (const [k,ph] of [['p1','919000000002'],['p2','919000000001']]) ids[k]=(await db.query(`insert into auth.users(phone,phone_confirmed_at) values ($1,now()) returning id`,[ph])).rows[0].id;
 ids.p3=(await db.query(`insert into auth.users(phone) values ('919000000002') returning id`)).rows[0].id;

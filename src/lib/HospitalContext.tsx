@@ -156,6 +156,16 @@ function rows<T>(res: { data: T[] | null; error: PostgrestError | null }): T[] {
   return check(res) ?? [];
 }
 
+/** Reads every row, 1000 at a time: the server never returns more in one answer. */
+async function pages<T>(query: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: PostgrestError | null }>): Promise<T[]> {
+  const all: T[] = [];
+  for (;;) {
+    const part = rows(await query(all.length, all.length + 999));
+    all.push(...part);
+    if (part.length < 1000) return all;
+  }
+}
+
 async function fetchTable(table: Table): Promise<Store[Table]> {
   const db = supabase();
   const since = dayFromToday(-90);
@@ -163,9 +173,9 @@ async function fetchTable(table: Table): Promise<Store[Table]> {
     case 'doctors':
       return rows(await db.from('doctors').select('*, schedules:doctor_schedules(weekday, weeks_of_month, start_time, end_time, slot_minutes)').order('name'));
     case 'patients':
-      return rows(await db.from('patients').select('*').order('created_at', { ascending: false }).limit(5000));
+      return pages((a, b) => db.from('patients').select('*').order('created_at', { ascending: false }).order('id').range(a, b));
     case 'appointments':
-      return rows(await db.from('appointments').select('*').gte('appointment_date', since).order('appointment_date').limit(5000));
+      return pages((a, b) => db.from('appointments').select('*').gte('appointment_date', since).order('appointment_date').order('id').range(a, b));
     case 'admissions':
       return rows(
         await db
@@ -176,7 +186,7 @@ async function fetchTable(table: Table): Promise<Store[Table]> {
           .limit(1000),
       );
     case 'payments':
-      return rows(await db.from('payments').select('*').gte('payment_date', since).order('payment_date', { ascending: false }).limit(5000));
+      return pages((a, b) => db.from('payments').select('*').gte('payment_date', since).order('payment_date', { ascending: false }).order('id').range(a, b));
     case 'invoices':
       return rows(await db.from('invoices').select('*').order('created_at', { ascending: false }).limit(1000));
     case 'leaves':

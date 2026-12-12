@@ -1200,6 +1200,88 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- Founder: totals are added up here, so they are right however many rows there are
+-- ---------------------------------------------------------------------------
+create or replace function public.founder_today()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare d date := private.local_now()::date;
+begin
+  if not private.is_founder() then
+    raise exception 'Only the founder can see this.' using errcode = '42501';
+  end if;
+  return jsonb_build_object(
+    'visits', (select count(*) from public.appointments where appointment_date = d and appointment_status <> 'Cancelled'),
+    'completed', (select count(*) from public.appointments where appointment_date = d and appointment_status = 'Completed'),
+    'waiting', (select count(*) from public.appointments where appointment_date = d and appointment_status = 'Checked In'),
+    'collected', (select coalesce(sum(amount), 0) from public.payments
+                   where payment_status = 'Completed' and (payment_date at time zone 'Asia/Kolkata')::date = d),
+    'new_patients', (select count(*) from public.patients where (created_at at time zone 'Asia/Kolkata')::date = d),
+    'admitted', (select count(*) from public.admissions where admission_status = 'Admitted'),
+    'unpaid', (select coalesce(sum(total - amount_paid), 0) from public.invoices where status in ('Unpaid', 'Partly paid')),
+    'overdue_bills', (select count(*) from public.invoices where status in ('Unpaid', 'Partly paid') and due_date < d),
+    'enquiries', (select count(*) from public.booking_enquiries where status in ('New', 'Contacted')),
+    'support', (select count(distinct phone) from public.support_messages where status = 'Open' and is_incoming),
+    'messages', (select coalesce(jsonb_object_agg(channel, x), '{}') from (
+        select channel, jsonb_build_object(
+          'waiting', count(*) filter (where delivery_status = 'Queued'),
+          'failed', count(*) filter (where delivery_status = 'Failed' and created_at > now() - interval '7 days'),
+          'sent', count(*) filter (where delivery_status in ('Sent', 'Delivered', 'Read') and created_at > now() - interval '7 days'),
+          'last_sent', max(sent_at)) as x
+        from public.notifications group by channel) c));
+end;
+$$;
+
+create or replace function public.founder_report(p_from date, p_to date)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.is_founder() then
+    raise exception 'Only the founder can see this.' using errcode = '42501';
+  end if;
+  if p_from is null or p_to is null or p_to < p_from or p_to > p_from + 400 then
+    raise exception 'Choose a period of up to 400 days.' using errcode = 'P0001';
+  end if;
+  return (
+    with pay as (
+      select p.*, (p.payment_date at time zone 'Asia/Kolkata')::date as day, a.doctor_id
+      from public.payments p left join public.appointments a on a.id = p.appointment_id
+      where p.payment_status = 'Completed' and (p.payment_date at time zone 'Asia/Kolkata')::date between p_from and p_to),
+    apt as (select * from public.appointments where appointment_date between p_from and p_to)
+    select jsonb_build_object(
+      'days', (select jsonb_agg(jsonb_build_object('day', d::date,
+                 'collected', (select coalesce(sum(amount), 0) from pay where day = d::date),
+                 'visits', (select count(*) from apt where appointment_date = d::date and appointment_status <> 'Cancelled')) order by d)
+               from generate_series(p_from::timestamp, p_to::timestamp, interval '1 day') d),
+      'collected', (select coalesce(sum(amount), 0) from pay),
+      'receipts', (select count(*) from pay),
+      'methods', (select coalesce(jsonb_agg(x order by x.amount desc), '[]') from (
+                    select payment_method as method, sum(amount) as amount, count(*) as receipts from pay group by 1) x),
+      'doctors', (select coalesce(jsonb_agg(x order by x.collected desc, x.visits desc), '[]') from (
+                    select d.id, d.name, d.department_name as department,
+                           (select count(*) from apt where doctor_id = d.id and appointment_status <> 'Cancelled') as visits,
+                           (select count(*) from apt where doctor_id = d.id and appointment_status = 'Completed') as completed,
+                           (select count(*) from apt where doctor_id = d.id and appointment_status = 'No Show') as missed,
+                           (select count(*) from apt where doctor_id = d.id and appointment_status = 'Cancelled') as cancelled,
+                           (select coalesce(sum(amount), 0) from pay where doctor_id = d.id) as collected
+                    from public.doctors d) x),
+      'new_patients', (select count(*) from public.patients where (created_at at time zone 'Asia/Kolkata')::date between p_from and p_to),
+      'billed', (select coalesce(sum(total), 0) from public.invoices
+                  where status <> 'Cancelled' and (created_at at time zone 'Asia/Kolkata')::date between p_from and p_to),
+      'enquiries', (select jsonb_build_object('received', count(*), 'confirmed', count(*) filter (where status = 'Confirmed'))
+                     from public.booking_enquiries where (created_at at time zone 'Asia/Kolkata')::date between p_from and p_to)));
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Patients: signed in with a code sent to their mobile number. They get their
 -- own records through these functions and have no access to any table.
 -- A number can be shared by a family, so it may have several patients.
@@ -1252,6 +1334,12 @@ as $$
         'id', a.id, 'patient_id', a.patient_id, 'ref', a.booking_ref, 'doctor', a.doctor_name, 'department', a.department_name,
         'department_slug', d.department_slug, 'date', a.appointment_date, 'time', a.time_slot, 'fee', a.consultation_fee, 'status', a.appointment_status,
         'payment_status', a.payment_status,
+        -- People who have arrived for the same doctor and are seen before them.
+        'ahead', case when a.appointment_date = private.local_now()::date and a.appointment_status = 'Checked In' then (
+            select count(*) from public.appointments q
+             where q.doctor_id = a.doctor_id and q.appointment_date = a.appointment_date and q.id <> a.id
+               and (q.appointment_status = 'In Consultation' or (q.appointment_status = 'Checked In'
+                    and to_timestamp(q.time_slot, 'HH12:MI AM') < to_timestamp(a.time_slot, 'HH12:MI AM')))) end,
         'doctor_away', exists (select 1 from public.doctor_leaves l where l.doctor_id = a.doctor_id and l.status = 'approved'
                                  and a.appointment_date between l.start_date and l.end_date)
       ) order by a.appointment_date desc, a.created_at desc)
@@ -1520,7 +1608,7 @@ begin
   for f in select p.oid::regprocedure as sig from pg_proc p
             where p.pronamespace = 'public'::regnamespace
               and p.proname in ('create_invoice', 'collect_invoice_payment', 'cancel_invoice', 'save_consultation', 'doctor_set_visit_status',
-                                'record_doctor_absence', 'mark_doctor_present', 'request_leave', 'withdraw_leave', 'decide_leave',
+                                'record_doctor_absence', 'mark_doctor_present', 'request_leave', 'withdraw_leave', 'decide_leave', 'founder_today', 'founder_report',
                                 'reschedule_appointment', 'cancel_appointment', 'send_reminders', 'send_patient_message', 'my_dashboard', 'my_cancel_appointment',
                                 'my_send_message', 'my_request_new_time', 'my_update_profile') loop
     execute format('revoke all on function %s from public, anon', f.sig);
