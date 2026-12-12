@@ -44,7 +44,6 @@ alter table public.doctors add column department_slug text references public.dep
 insert into public.doctors (slug, name, degrees, short_degrees, designation, department_name, department_slug, image, phone, consultation_fee, opd_timings) values
   ('dr-brijendra-verma', 'Dr. Brijendra Kumar Verma', 'M.S. (General Surgeon)', 'M.S. (General Surgery)', 'Founder, Managing Director & Senior Consultant General Surgeon', 'General Surgery', 'general-surgery', '/hospital-assets/doctors/brijendraverma.jpeg', '+91 9839752108', 500, '09:00 AM - 06:00 PM'),
   ('dr-apoorva-shrivastava', 'Dr. Apoorva Shrivastava', 'M.B.B.S.', 'M.B.B.S.', 'Consultant Obstetrician & Gynecologist', 'Gynecology and Obstetrics', 'gynecology-obstetrics', '/hospital-assets/doctors/apoorvasrivastava.jpeg', '+91 9161103325', 400, '09:30 AM - 05:00 PM'),
-  ('dr-surbhi-mishra', 'Dr. Surbhi Mishra', 'B.A.M.S.', 'B.A.M.S.', 'Consultant Women''s Health & Gynaecological Care', 'Gynecology and Obstetrics', 'gynecology-obstetrics', '/hospital-assets/doctors/surbhimishra.jpeg', '+91 9161103325', 350, '10:00 AM - 04:30 PM'),
   ('dr-krishna-kumar-bhandari', 'Dr. Krishna Kumar Bhandari', 'M.B.B.S. (Grant Medical College Mumbai), M.S., M.Ch (Gold Medal) Urology, KGMU Lucknow', 'MBBS, MS, M.Ch Urology (KGMU)', 'Chief Consultant Urologist & Andrologist', 'Urology', 'urology', '/hospital-assets/doctors/krishnakumarbhandari.jpeg', '+91 9161103325', 500, '10:00 AM - 04:00 PM'),
   ('dr-shiv-narayan-pandey', 'Dr. Shiv Narayan Pandey', 'MBBS, DrNB Neurosurgery, Neuro Endoscopy (Brain and Spine), FMISS, Global Spine Diploma (AO Spine)', 'MBBS, DrNB Neurosurgery, FMISS, AO Spine', 'Consultant Brain and Spine Surgeon, Neurosurgeon', 'Neurosurgery', 'neurosurgery', '/hospital-assets/doctors/shivnarayanpandey.jpeg', '+91 9161103325', 600, '10:00 AM - 04:00 PM'),
   ('dr-raviraj-singh', 'Dr. Raviraj Singh', 'M.S., Anorectal Surgeon', 'M.S. (Anorectal Surgery)', 'Senior Consultant Anorectal Surgeon & Proctologist', 'Anorectal Surgery', 'anorectal-surgery', '/hospital-assets/doctors/rajivsingh.jpeg', '+91 9161103325', 450, '10:00 AM - 05:00 PM')
@@ -71,7 +70,6 @@ select d.id, day, h.start_time, h.end_time
 from (values
   ('dr-brijendra-verma', time '09:00', time '18:00'),
   ('dr-apoorva-shrivastava', time '09:30', time '17:00'),
-  ('dr-surbhi-mishra', time '10:00', time '16:30'),
   ('dr-raviraj-singh', time '10:00', time '17:00')
 ) as h (slug, start_time, end_time)
 join public.doctors d using (slug)

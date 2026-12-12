@@ -20,7 +20,7 @@ inquiries and patient messages.
 
 1. In the Supabase project, open the SQL editor and run the files in
    `supabase/migrations/` in order: `20261211000000_reception.sql`, then
-   `20261212000000_booking_enquiries.sql` (adds the hospital's six doctors,
+   `20261212000000_booking_enquiries.sql` (adds the hospital's five doctors,
    their schedules and website booking enquiries).
 2. Authentication → Sign In / Providers: turn **off** "Allow new users to sign up".
 3. Authentication → Multi-Factor: enable **TOTP (App Authenticator)**.
