@@ -80,6 +80,19 @@ export function Metrics({ items }: { items: { label: string; value: ReactNode; t
   );
 }
 
+/** Switches between the views of one page. */
+export function Tabs<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div className={ui.tabs} role="group" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" className={ui.tab} aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
 
 export function Badge({ tone, small, children }: { tone: Tone; small?: boolean; children: ReactNode }) {

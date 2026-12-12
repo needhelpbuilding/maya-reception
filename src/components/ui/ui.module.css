@@ -193,6 +193,40 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- Tabs ---------- */
+
+.tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 28px;
+  padding: 5px;
+  border-radius: var(--radius-head);
+  background: var(--grad-soft);
+}
+
+.tab {
+  min-height: 42px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--slate-600);
+  font-size: 14px;
+  font-weight: 500;
+  transition: background-color 160ms ease;
+}
+
+.tab:hover {
+  color: var(--navy-800);
+}
+
+.tab[aria-pressed="true"] {
+  background: var(--white);
+  color: var(--navy-800);
+  box-shadow: 0 2px 10px rgba(18, 49, 78, 0.08);
+}
+
 /* ---------- Search and filters ---------- */
 
 .toolbar {

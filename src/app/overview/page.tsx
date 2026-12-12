@@ -12,7 +12,7 @@ import { appointmentTone, bySlot, isOpenEnquiry, paymentState, sitsOn } from '@/
 import styles from './overview.module.css';
 
 export default function OverviewPage() {
-  const { appointments, doctors, payments, enquiries } = useHospital();
+  const { appointments, doctors, payments, enquiries, leaves } = useHospital();
   const today = useToday();
   const [booking, setBooking] = useState(false);
   const [registering, setRegistering] = useState(false);
@@ -30,7 +30,7 @@ export default function OverviewPage() {
     .filter((p) => p.payment_status === 'Completed' && sameDay(p.payment_date, today))
     .reduce((sum, p) => sum + p.amount, 0);
 
-  const impacted = impactedBookings(appointments, doctors, today);
+  const impacted = impactedBookings(appointments, leaves, today);
   const absentNames = [...new Set(impacted.map((a) => a.doctor_name))];
 
   return (
@@ -70,8 +70,8 @@ export default function OverviewPage() {
           <p className={ui.bannerText}>
             <Icon name="alert" />
             {absentNames.length === 1
-              ? `${absentNames[0]} is unavailable today`
-              : `${absentNames.length} doctors are unavailable today`}
+              ? `${absentNames[0]} is on leave`
+              : `${absentNames.length} doctors are on leave`}
             {` · ${impacted.length} ${impacted.length === 1 ? 'booking needs' : 'bookings need'} a new slot`}
           </p>
           <Button variant="primary" small onClick={() => setResolving(true)}>

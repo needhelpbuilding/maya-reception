@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test tests/whatsapp.test.mts tests/database.test.mjs"
+    "test": "node --test tests/messages.test.mts tests/database.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

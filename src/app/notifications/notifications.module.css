@@ -11,6 +11,13 @@
   font-size: 13px;
 }
 
+.event {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--navy-800);
+  font-size: 13px;
+}
+
 .message {
   display: -webkit-box;
   overflow: hidden;

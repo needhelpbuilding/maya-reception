@@ -185,7 +185,7 @@ function EnquiryDialog({ enquiry: e, department, onClose }: { enquiry: BookingEn
         }
       >
         <p className={styles.message}>
-          The slot is reserved and the WhatsApp confirmation is queued. Collect {rupees(booked.consultation_fee)} when the patient arrives.
+          The slot is reserved and the patient is told on WhatsApp. Collect {rupees(booked.consultation_fee)} when the patient arrives.
         </p>
       </Dialog>
     );

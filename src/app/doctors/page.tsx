@@ -20,13 +20,13 @@ const LEAVE_TYPES: { value: DoctorLeave['leave_type']; label: string }[] = [
 ];
 
 export default function DoctorsPage() {
-  const { doctors, appointments, markDoctorPresent, report } = useHospital();
+  const { doctors, appointments, markDoctorPresent, report, leaves } = useHospital();
   const today = useToday();
   const [query, setQuery] = useState('');
   const [marking, setMarking] = useState(false);
   const [resolving, setResolving] = useState(false);
 
-  const impacted = impactedBookings(appointments, doctors, today);
+  const impacted = impactedBookings(appointments, leaves, today);
   const byDoctor = impacted.reduce<Record<string, number>>((m, a) => ({ ...m, [a.doctor_name]: (m[a.doctor_name] ?? 0) + 1 }), {});
 
   const list = useMemo(() => {

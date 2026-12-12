@@ -1,0 +1,40 @@
+.lines {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px 42px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.linesFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+
+.total {
+  color: var(--slate-600);
+  font-size: 14px;
+}
+
+.total strong {
+  margin-left: 8px;
+  color: var(--navy-900);
+  font-size: 22px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 480px) {
+  .line {
+    grid-template-columns: minmax(0, 1fr) 84px 38px;
+    gap: 6px;
+  }
+}

@@ -38,6 +38,10 @@ export interface Patient {
   address?: string;
   emergency_contact?: string;
   emergency_phone?: string;
+  /** The language and channels the patient chose for messages. */
+  language: 'en' | 'hi';
+  notify_whatsapp: boolean;
+  notify_email: boolean;
   total_visits: number;
   last_visit_date?: string;
   created_at: string;
@@ -122,6 +126,23 @@ export interface PaymentRecord {
   payment_date: string;
 }
 
+export interface Invoice {
+  id: string;
+  invoice_number: string;
+  patient_id: string;
+  admission_id?: string;
+  patient_name: string;
+  patient_phone: string;
+  items: { label: string; amount: number }[];
+  total: number;
+  amount_paid: number;
+  status: 'Unpaid' | 'Partly paid' | 'Paid' | 'Cancelled';
+  due_date: string;
+  note?: string;
+  created_by: string;
+  created_at: string;
+}
+
 export interface Inquiry {
   id: string;
   sender_name: string;
@@ -178,8 +199,12 @@ export interface SupportMessage {
 export interface NotificationRecord {
   id: string;
   recipient_name: string;
-  phone_number: string;
-  template_type: 'enquiry_received' | 'appointment_confirmation' | 'reminder' | 'doctor_reschedule' | 'general';
+  channel: 'whatsapp' | 'email';
+  phone_number: string | null;
+  email_address: string | null;
+  /** One of message_events, such as 'bill_created'. */
+  template_type: string;
+  error_message?: string;
   message_content: string;
   delivery_status: 'Queued' | 'Sent' | 'Delivered' | 'Read' | 'Failed';
   sent_at?: string;

@@ -39,8 +39,8 @@ export function paymentState(a: Appointment): { label: string; tone: Tone; due: 
   }
 }
 
-/** Bookings that are still active (not cancelled, missed or moved). */
-export const isActive = (a: Appointment) => !['Cancelled', 'No Show', 'Rescheduled'].includes(a.appointment_status);
+/** Bookings that still stand. A moved booking stands at its new time. */
+export const isActive = (a: Appointment) => !['Cancelled', 'No Show'].includes(a.appointment_status);
 
 export const bySlot = (a: Appointment, b: Appointment) => slotMinutes(a.time_slot) - slotMinutes(b.time_slot);
 

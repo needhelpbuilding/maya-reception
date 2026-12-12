@@ -9,7 +9,7 @@ export const NAV: { label: string; href: string; icon: string }[] = [
   { label: 'Billing', href: '/payments', icon: 'receipt' },
   { label: 'Inquiries', href: '/inquiries', icon: 'help' },
   { label: 'Support', href: '/support', icon: 'headset' },
-  { label: 'WhatsApp', href: '/notifications', icon: 'bell' },
+  { label: 'Messages', href: '/notifications', icon: 'bell' },
 ];
 
 export const navIcon = (icon: string, active: boolean) => `nav-${icon}${active ? '-active' : ''}` as IconName;

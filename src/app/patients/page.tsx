@@ -143,6 +143,10 @@ function ProfileDialog({ patient, onClose, onBook }: { patient: Patient | null; 
           <dd>{patient.phone}</dd>
         </div>
         <div>
+          <dt>Email</dt>
+          <dd>{patient.email ?? 'Not recorded'}</dd>
+        </div>
+        <div>
           <dt>Age / Gender</dt>
           <dd>
             {patient.age} yrs / {patient.gender}

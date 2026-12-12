@@ -48,7 +48,7 @@ function AppointmentsView({ q: initialQuery, day }: { q: string; day: string | n
       .sort(bySlot);
   }, [appointments, date, doctor, status, query]);
 
-  const closed = (a: Appointment) => ['Cancelled', 'Completed', 'No Show', 'Rescheduled'].includes(a.appointment_status);
+  const closed = (a: Appointment) => ['Cancelled', 'Completed', 'No Show'].includes(a.appointment_status);
 
   return (
     <>

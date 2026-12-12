@@ -32,6 +32,8 @@ function RegisterForm({ onClose, onRegistered }: { onClose: () => void; onRegist
   const { patients, registerPatient } = useHospital();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [language, setLanguage] = useState<Patient['language']>('hi');
   const [gender, setGender] = useState<(typeof GENDERS)[number]>('Female');
   const [age, setAge] = useState('');
   const [blood, setBlood] = useState<(typeof BLOOD)[number]>('Unknown');
@@ -46,6 +48,7 @@ function RegisterForm({ onClose, onRegistered }: { onClose: () => void; onRegist
     if (!name.trim()) return setError('Enter the patient’s name.');
     if (!p) return setError('Enter a 10-digit mobile number.');
     if (!Number.isInteger(years) || years < 0 || years > 120) return setError('Enter an age between 0 and 120.');
+    if (email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return setError('Check the email address.');
     const ep = contactPhone.trim() ? normalisePhone(contactPhone) : '';
     if (ep === null) return setError('The emergency contact number is not a 10-digit mobile number.');
     const dupe = patients.find((x) => x.phone.replace(/\D/g, '').endsWith(p.slice(-10)) && x.full_name.toLowerCase() === name.trim().toLowerCase());
@@ -53,6 +56,8 @@ function RegisterForm({ onClose, onRegistered }: { onClose: () => void; onRegist
     const created = await registerPatient({
       full_name: name.trim(),
       phone: p,
+      email: email.trim().toLowerCase() || undefined,
+      language,
       gender,
       age: years,
       blood_group: blood === 'Unknown' ? undefined : blood,
@@ -68,7 +73,7 @@ function RegisterForm({ onClose, onRegistered }: { onClose: () => void; onRegist
     <Dialog
       open
       title="Register patient"
-      description="Creates a Maya Hospital patient ID for new visitors."
+      description="The patient gets an ID, and a message with the link to their own dashboard."
       onClose={onClose}
       onSubmit={submit}
       footer={
@@ -97,6 +102,21 @@ function RegisterForm({ onClose, onRegistered }: { onClose: () => void; onRegist
         </Field>
         <Field label="Blood group">
           <Select variant="form" label="Blood group" value={blood} options={BLOOD.map((b) => ({ value: b, label: b }))} onChange={setBlood} />
+        </Field>
+        <Field label="Email">
+          <input className={ui.input} type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Optional" />
+        </Field>
+        <Field label="Messages in">
+          <Select
+            variant="form"
+            label="Messages in"
+            value={language}
+            options={[
+              { value: 'hi', label: 'हिन्दी' },
+              { value: 'en', label: 'English' },
+            ]}
+            onChange={setLanguage}
+          />
         </Field>
         <Field label="Address" full>
           <input className={ui.input} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Optional" />

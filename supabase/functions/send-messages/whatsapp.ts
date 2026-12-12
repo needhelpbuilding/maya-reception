@@ -1,22 +1,22 @@
 // What each queued message becomes in Meta's WhatsApp Cloud API.
 // WhatsApp only lets a business start a chat with a template approved in
-// WhatsApp Manager, so every message goes out as one of three templates.
+// WhatsApp Manager. Each event has one, named maya_<event>, in the same words
+// as public.message_templates (scripts/whatsapp-templates.mjs submits them).
 
 export interface QueuedMessage {
   id: string;
-  phone_number: string;
+  channel: "whatsapp" | "email";
+  recipient_name: string;
+  phone_number: string | null;
+  email_address: string | null;
+  subject: string | null;
   template_type: string;
   message_content: string;
   template_params: string[] | null;
   language: string;
 }
 
-/** Template names to create in WhatsApp Manager, in English and Hindi. */
-const TEMPLATE: Record<string, string> = {
-  enquiry_received: "maya_enquiry_received", // {{1}} enquiry number
-  appointment_confirmation: "maya_booking_confirmed", // {{1}} booking, {{2}} doctor, {{3}} date, {{4}} time
-};
-const GENERAL = "maya_update"; // {{1}} the whole message
+export type SendResult = { ok: true; id: string } | { ok: false; retry: boolean; error: string };
 
 /** "+91 98765 43210" → "919876543210" */
 export function waNumber(phone: string): string {
@@ -25,14 +25,14 @@ export function waNumber(phone: string): string {
 }
 
 export function buildMessage(m: QueuedMessage) {
-  const named = m.template_params ? TEMPLATE[m.template_type] : undefined;
-  const params = named ? m.template_params! : [m.message_content];
+  // Text typed by reception has no parameters: it fills the general template.
+  const params = m.template_params ?? [m.message_content];
   return {
     messaging_product: "whatsapp",
-    to: waNumber(m.phone_number),
+    to: waNumber(m.phone_number ?? ""),
     type: "template",
     template: {
-      name: named ?? GENERAL,
+      name: m.template_params ? `maya_${m.template_type}` : "maya_general",
       language: { code: m.language === "hi" ? "hi" : "en" },
       // WhatsApp rejects line breaks and long runs of spaces in parameters.
       components: [{ type: "body", parameters: params.map((p) => ({ type: "text", text: String(p).replace(/\s+/g, " ").trim().slice(0, 1000) })) }],
@@ -40,14 +40,18 @@ export function buildMessage(m: QueuedMessage) {
   };
 }
 
-export type SendResult = { ok: true; id: string } | { ok: false; retry: boolean; error: string };
+export interface WhatsAppConfig {
+  token: string;
+  phoneNumberId: string;
+  version: string;
+}
 
-export async function send(m: QueuedMessage, cfg: { token: string; phoneNumberId: string; version: string }, http: typeof fetch = fetch): Promise<SendResult> {
+export async function postWhatsApp(message: unknown, cfg: WhatsAppConfig, http: typeof fetch = fetch): Promise<SendResult> {
   try {
     const res = await http(`https://graph.facebook.com/${cfg.version}/${cfg.phoneNumberId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${cfg.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(buildMessage(m)),
+      body: JSON.stringify(message),
     });
     const body = await res.json().catch(() => ({}));
     const id = body?.messages?.[0]?.id;
@@ -61,3 +65,5 @@ export async function send(m: QueuedMessage, cfg: { token: string; phoneNumberId
     return { ok: false, retry: false, error: "No answer from WhatsApp" };
   }
 }
+
+export const sendWhatsApp = (m: QueuedMessage, cfg: WhatsAppConfig, http: typeof fetch = fetch) => postWhatsApp(buildMessage(m), cfg, http);

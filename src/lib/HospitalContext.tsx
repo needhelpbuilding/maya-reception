@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { PostgrestError } from '@supabase/supabase-js';
 import { useStaff } from '@/components/auth/ReceptionGate';
 import { dayFromToday, todayIso } from '@/lib/dates';
+import { isActive } from '@/lib/status';
 import { supabase } from '@/lib/supabase';
 import type {
   Admission,
@@ -13,6 +14,7 @@ import type {
   Doctor,
   DoctorLeave,
   Inquiry,
+  Invoice,
   NotificationRecord,
   Patient,
   PaymentRecord,
@@ -38,6 +40,8 @@ interface Store {
   appointments: Appointment[];
   admissions: Admission[];
   payments: PaymentRecord[];
+  invoices: Invoice[];
+  leaves: DoctorLeave[];
   inquiries: Inquiry[];
   enquiries: BookingEnquiry[];
   supportMessages: SupportMessage[];
@@ -65,7 +69,7 @@ interface HospitalContextType extends Store {
   cancelAppointment: (id: string, reason: string) => Promise<void>;
   recordDoctorAbsence: (doctorId: string, reason: string, leaveType: LeaveType) => Promise<void>;
   markDoctorPresent: (doctorId: string) => Promise<void>;
-  registerPatient: (patient: Omit<Patient, 'id' | 'patient_id_display' | 'total_visits' | 'created_at'>) => Promise<Patient>;
+  registerPatient: (patient: Omit<Patient, 'id' | 'patient_id_display' | 'total_visits' | 'created_at' | 'notify_whatsapp' | 'notify_email'>) => Promise<Patient>;
   registerAdmission: (admission: Omit<Admission, 'id' | 'admission_number' | 'admission_date'>) => Promise<void>;
   recordDischarge: (admissionId: string, notes: string) => Promise<void>;
   recordPayment: (
@@ -74,7 +78,7 @@ interface HospitalContextType extends Store {
   updateInquiryStatus: (id: string, status: Inquiry['status']) => Promise<void>;
   /** The free slot nearest to what the patient asked for, or null. */
   suggestSlot: (enquiryId: string, doctorId?: string, date?: string) => Promise<SlotSuggestion | null>;
-  /** Registers the patient if needed, books the slot and queues their WhatsApp message. */
+  /** Registers the patient if needed, and books the slot; the patient is told automatically. */
   confirmEnquiry: (
     enquiryId: string,
     slot: { doctorId: string; date: string; slot: string; gender?: Patient['gender'] },
@@ -83,12 +87,14 @@ interface HospitalContextType extends Store {
   closeEnquiry: (enquiryId: string, reason: string) => Promise<void>;
   replyToSupport: (ticketId: string, text: string) => Promise<void>;
   resolveSupport: (ticketId: string) => Promise<void>;
-  sendWhatsAppNotification: (
-    recipient: string,
-    phone: string,
-    type: NotificationRecord['template_type'],
-    message: string,
-  ) => Promise<void>;
+  /** Sends text typed at the desk on WhatsApp and email, as the patient prefers. */
+  sendMessage: (patientId: string, text: string, appointmentId?: string) => Promise<void>;
+  /** Returns how many patients had not been reminded yet. */
+  sendReminders: (appointmentIds: string[]) => Promise<number>;
+  /** The patient is told about the bill as soon as it is saved. */
+  createInvoice: (input: { patientId: string; items: Invoice['items']; dueDate: string; note?: string }) => Promise<Invoice>;
+  collectInvoice: (id: string, amount: number, method: 'Cash' | 'UPI' | 'Card', ref?: string) => Promise<PaymentRecord>;
+  cancelInvoice: (id: string, reason: string) => Promise<void>;
 }
 
 const HospitalContext = createContext<HospitalContextType | undefined>(undefined);
@@ -99,6 +105,8 @@ const EMPTY: Store = {
   appointments: [],
   admissions: [],
   payments: [],
+  invoices: [],
+  leaves: [],
   inquiries: [],
   enquiries: [],
   supportMessages: [],
@@ -107,14 +115,14 @@ const EMPTY: Store = {
 
 const REFRESH_MS = 60_000;
 
-/** Bookings that still need a new doctor or slot because their doctor is away. */
-export function impactedBookings(appointments: Appointment[], doctors: Doctor[], day: string): Appointment[] {
-  const away = new Set(doctors.filter((d) => !d.is_available_today).map((d) => d.id));
+/** True when the doctor has approved leave on that day. */
+export const isAway = (leaves: DoctorLeave[], doctorId: string, day: string) =>
+  leaves.some((l) => l.doctor_id === doctorId && l.status === 'approved' && l.start_date <= day && l.end_date >= day);
+
+/** Bookings from today on that need a new doctor or day because their doctor is away. */
+export function impactedBookings(appointments: Appointment[], leaves: DoctorLeave[], today: string): Appointment[] {
   return appointments.filter(
-    (a) =>
-      away.has(a.doctor_id) &&
-      a.appointment_date === day &&
-      !['Cancelled', 'Completed', 'Rescheduled', 'No Show'].includes(a.appointment_status),
+    (a) => a.appointment_date >= today && isActive(a) && a.appointment_status !== 'Completed' && isAway(leaves, a.doctor_id, a.appointment_date),
   );
 }
 
@@ -169,6 +177,10 @@ async function fetchTable(table: Table): Promise<Store[Table]> {
       );
     case 'payments':
       return rows(await db.from('payments').select('*').gte('payment_date', since).order('payment_date', { ascending: false }).limit(5000));
+    case 'invoices':
+      return rows(await db.from('invoices').select('*').order('created_at', { ascending: false }).limit(1000));
+    case 'leaves':
+      return rows(await db.from('doctor_leaves').select('*').eq('status', 'approved').gte('end_date', todayIso()).order('start_date'));
     case 'inquiries':
       return rows(await db.from('inquiries').select('*').order('created_at', { ascending: false }).limit(500));
     case 'enquiries':
@@ -180,7 +192,7 @@ async function fetchTable(table: Table): Promise<Store[Table]> {
   }
 }
 
-const ALL: Table[] = ['doctors', 'patients', 'appointments', 'admissions', 'payments', 'inquiries', 'enquiries', 'supportMessages', 'notifications'];
+const ALL: Table[] = ['doctors', 'patients', 'appointments', 'admissions', 'payments', 'invoices', 'leaves', 'inquiries', 'enquiries', 'supportMessages', 'notifications'];
 
 export function HospitalProvider({ children }: { children: React.ReactNode }) {
   const staff = useStaff();
@@ -311,45 +323,25 @@ export function HospitalProvider({ children }: { children: React.ReactNode }) {
       },
 
       rescheduleAppointment: async (id, newDate, newSlot, doctorId, reason) => {
-        const apt = find('appointments', id) as Appointment | undefined;
-        const doctor = find('doctors', doctorId) as Doctor | undefined;
-        if (!apt || !doctor) throw new Error('Booking or doctor not found.');
-        const first = apt.patient_name.split(' ')[0];
         check(
-          await db().rpc('reschedule_appointment', {
-            p_appointment_id: id,
-            p_doctor_id: doctorId,
-            p_date: newDate,
-            p_slot: newSlot,
-            p_reason: reason,
-            p_message: `Dear ${first} ji, your appointment ${apt.booking_ref} at Maya Hospital has moved to ${newDate} at ${newSlot} with ${doctor.name}. Reason: ${reason}`,
-          }),
+          await db().rpc('reschedule_appointment', { p_appointment_id: id, p_doctor_id: doctorId, p_date: newDate, p_slot: newSlot, p_reason: reason }),
         );
-        await refresh(['appointments', 'notifications']);
+        await refresh(['appointments', 'leaves', 'notifications']);
       },
 
       cancelAppointment: async (id, reason) => {
-        const apt = find('appointments', id) as Appointment | undefined;
-        if (!apt) throw new Error('Booking not found.');
-        const first = apt.patient_name.split(' ')[0];
-        check(
-          await db().rpc('cancel_appointment', {
-            p_appointment_id: id,
-            p_reason: reason,
-            p_message: `Dear ${first} ji, your appointment ${apt.booking_ref} at Maya Hospital has been cancelled. ${reason}`,
-          }),
-        );
+        check(await db().rpc('cancel_appointment', { p_appointment_id: id, p_reason: reason }));
         await refresh(['appointments', 'notifications']);
       },
 
       recordDoctorAbsence: async (doctorId, reason, leaveType) => {
         check(await db().rpc('record_doctor_absence', { p_doctor_id: doctorId, p_reason: reason, p_leave_type: leaveType }));
-        await refresh(['doctors']);
+        await refresh(['doctors', 'leaves', 'notifications']);
       },
 
       markDoctorPresent: async (doctorId) => {
         check(await db().rpc('mark_doctor_present', { p_doctor_id: doctorId }));
-        await refresh(['doctors']);
+        await refresh(['doctors', 'leaves', 'notifications']);
       },
 
       registerPatient: async (data) => {
@@ -360,6 +352,7 @@ export function HospitalProvider({ children }: { children: React.ReactNode }) {
               full_name: data.full_name,
               phone: data.phone,
               email: data.email ?? null,
+              language: data.language,
               gender: data.gender,
               age: data.age,
               blood_group: data.blood_group ?? null,
@@ -496,15 +489,35 @@ export function HospitalProvider({ children }: { children: React.ReactNode }) {
         await refresh(['supportMessages']);
       },
 
-      sendWhatsAppNotification: async (recipient, phone, type, message) => {
+      sendMessage: async (patientId, text, appointmentId) => {
+        check(await db().rpc('send_patient_message', { p_patient_id: patientId, p_text: text, p_appointment_id: appointmentId ?? null }));
+        await refresh(['notifications']);
+      },
+
+      sendReminders: async (ids) => {
+        const n = check(await db().rpc('send_reminders', { p_appointment_ids: ids })) as number;
+        await refresh(['notifications']);
+        return n;
+      },
+
+      createInvoice: async ({ patientId, items, dueDate, note }) => {
         const row = check(
-          await db()
-            .from('notifications')
-            .insert({ recipient_name: recipient, phone_number: phone, template_type: type, message_content: message })
-            .select()
-            .single(),
-        ) as NotificationRecord;
-        put('notifications', row);
+          await db().rpc('create_invoice', { p_patient_id: patientId, p_items: items, p_due_date: dueDate, p_created_by: desk, p_note: note ?? null }),
+        ) as Invoice;
+        put('invoices', row);
+        return row;
+      },
+
+      collectInvoice: async (id, amount, method, ref) => {
+        const row = check(
+          await db().rpc('collect_invoice_payment', { p_invoice_id: id, p_amount: amount, p_method: method, p_collected_by: desk, p_reference: ref ?? null }),
+        ) as PaymentRecord;
+        await refresh(['invoices', 'payments']);
+        return row;
+      },
+
+      cancelInvoice: async (id, reason) => {
+        put('invoices', check(await db().rpc('cancel_invoice', { p_invoice_id: id, p_reason: reason })) as Invoice);
       },
     };
   }, [store, ready, loadError, reload, report, notice, desk, put, refresh]);

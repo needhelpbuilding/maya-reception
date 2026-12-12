@@ -2,9 +2,10 @@
 
 import Image from 'next/image';
 import { useMemo, useState } from 'react';
+import Bills, { CreateBillDialog } from '@/components/billing/Bills';
 import Dialog from '@/components/ui/Dialog';
 import Select from '@/components/ui/Select';
-import { Badge, Button, Empty, Field, Metrics, PageHead, SearchField, ui, type Tone } from '@/components/ui/kit';
+import { Badge, Button, Empty, Field, Metrics, PageHead, SearchField, Tabs, ui, type Tone } from '@/components/ui/kit';
 import { useHospital, useToday } from '@/lib/HospitalContext';
 import { formatDay, formatTime, rupees, sameDay } from '@/lib/dates';
 import type { PaymentRecord } from '@/types';
@@ -21,7 +22,9 @@ const STATUS_TONE: Record<PaymentRecord['payment_status'], Tone> = {
 const methodLabel = (m: PaymentRecord['payment_method']) => (m === 'Online - Razorpay' ? 'Online' : m);
 
 export default function BillingPage() {
-  const { payments } = useHospital();
+  const { payments, invoices } = useHospital();
+  const [view, setView] = useState<'bills' | 'receipts'>('receipts');
+  const [billing, setBilling] = useState(false);
   const today = useToday();
   const [query, setQuery] = useState('');
   const [recording, setRecording] = useState(false);
@@ -30,6 +33,7 @@ export default function BillingPage() {
   const todays = payments.filter((p) => p.payment_status === 'Completed' && sameDay(p.payment_date, today));
   const sum = (list: PaymentRecord[]) => list.reduce((s, p) => s + p.amount, 0);
   const digital = todays.filter((p) => p.payment_method !== 'Cash');
+  const unpaid = invoices.filter((i) => i.status === 'Unpaid' || i.status === 'Partly paid').reduce((s, i) => s + i.total - i.amount_paid, 0);
   const cash = todays.filter((p) => p.payment_method === 'Cash');
 
   const rows = useMemo(() => {
@@ -50,7 +54,10 @@ export default function BillingPage() {
   return (
     <>
       <PageHead title="Billing">
-        <Button variant="primary" icon="plus" onClick={() => setRecording(true)}>
+        <Button variant="primary" icon="plus" onClick={() => setBilling(true)}>
+          Create bill
+        </Button>
+        <Button variant="ghost" onClick={() => setRecording(true)}>
           Record collection
         </Button>
       </PageHead>
@@ -58,12 +65,26 @@ export default function BillingPage() {
       <Metrics
         items={[
           { label: 'Collected today', value: rupees(sum(todays)), tone: '1' },
-          { label: 'Receipts issued today', value: todays.length, tone: 'soft' },
+          { label: 'Unpaid bills', value: rupees(unpaid), tone: 'soft' },
           { label: 'UPI and card', value: rupees(sum(digital)), tone: '2' },
           { label: 'Cash in drawer', value: rupees(sum(cash)), tone: 'soft' },
         ]}
       />
 
+      <Tabs
+        label="Show"
+        value={view}
+        onChange={setView}
+        options={[
+          { value: 'receipts', label: 'Receipts' },
+          { value: 'bills', label: `Bills (${invoices.filter((i) => i.status !== 'Paid' && i.status !== 'Cancelled').length} open)` },
+        ]}
+      />
+
+      {view === 'bills' ? (
+        <Bills onReceipt={setPrinting} />
+      ) : (
+        <>
       <div className={ui.toolbar}>
         <SearchField value={query} onChange={setQuery} placeholder="Search receipts or patients" />
       </div>
@@ -119,7 +140,17 @@ export default function BillingPage() {
         </table>
         {rows.length === 0 && <Empty>{query.trim() ? `No receipt matches “${query.trim()}”.` : 'No payments recorded yet.'}</Empty>}
       </div>
+        </>
+      )}
 
+      {billing && (
+        <CreateBillDialog
+          onClose={() => {
+            setBilling(false);
+            setView('bills');
+          }}
+        />
+      )}
       {recording && <RecordDialog onClose={() => setRecording(false)} onRecorded={setPrinting} />}
       <ReceiptDialog payment={printing} onClose={() => setPrinting(null)} />
     </>

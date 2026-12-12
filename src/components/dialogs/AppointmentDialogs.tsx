@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import Dialog from '@/components/ui/Dialog';
 import Select from '@/components/ui/Select';
 import { Button, Empty, Field, ui } from '@/components/ui/kit';
-import { impactedBookings, useHospital } from '@/lib/HospitalContext';
+import { impactedBookings, isAway, useHospital } from '@/lib/HospitalContext';
 import { dayFromToday, formatDay, rupees, todayIso } from '@/lib/dates';
 import { slotsFor, visitingDays } from '@/lib/status';
 import type { Appointment } from '@/types';
@@ -24,7 +24,7 @@ export function BookAppointmentDialog({
 }
 
 function BookForm({ onClose, patientId }: { onClose: () => void; patientId?: string }) {
-  const { patients, doctors, appointments, bookAppointment } = useHospital();
+  const { patients, doctors, appointments, leaves, bookAppointment } = useHospital();
   const available = doctors.filter((d) => d.is_available_today);
   const [patient, setPatient] = useState(patientId ?? patients[0]?.id ?? '');
   const [doctor, setDoctor] = useState(available[0]?.id ?? doctors[0]?.id ?? '');
@@ -37,13 +37,13 @@ function BookForm({ onClose, patientId }: { onClose: () => void; patientId?: str
   const [slot, setSlot] = useState('');
   const chosenSlot = free.includes(slot) ? slot : free[0] ?? '';
   const [notes, setNotes] = useState('');
-  const doctorAway = !!doc && !doc.is_available_today && date === todayIso();
+  const doctorAway = isAway(leaves, doctor, date);
   const existing = appointments.find(
     (a) =>
       a.patient_id === patient &&
       a.doctor_id === doctor &&
       a.appointment_date === date &&
-      !['Cancelled', 'No Show', 'Rescheduled', 'Completed'].includes(a.appointment_status),
+      !['Cancelled', 'No Show', 'Completed'].includes(a.appointment_status),
   );
 
   return (
@@ -101,7 +101,7 @@ function BookForm({ onClose, patientId }: { onClose: () => void; patientId?: str
           )}
         </Field>
         {doctorAway && (
-          <p className={`${ui.error} ${ui.full}`}>{doc?.name} is absent today. Pick another doctor or date.</p>
+          <p className={`${ui.error} ${ui.full}`}>{doc?.name} is on leave on {formatDay(date)}. Pick another doctor or date.</p>
         )}
         {existing && (
           <p className={`${ui.error} ${ui.full}`}>
@@ -124,7 +124,7 @@ export function RescheduleDialog({ appointment, onClose }: { appointment: Appoin
 }
 
 function RescheduleForm({ apt, onClose }: { apt: Appointment; onClose: () => void }) {
-  const { doctors, appointments, rescheduleAppointment } = useHospital();
+  const { doctors, appointments, leaves, rescheduleAppointment } = useHospital();
   const startDoctor = doctors.find((d) => d.id === apt.doctor_id);
   const sameDept = doctors.find((d) => d.is_available_today && d.department_name === apt.department_name);
   const [doctor, setDoctor] = useState(
@@ -141,13 +141,13 @@ function RescheduleForm({ apt, onClose }: { apt: Appointment; onClose: () => voi
   const [slot, setSlot] = useState(apt.time_slot);
   const chosenSlot = free.includes(slot) ? slot : free[0] ?? '';
   const [reason, setReason] = useState(startDoctor?.is_available_today ? '' : `${apt.doctor_name} is unavailable`);
-  const doctorAway = !!doc && !doc.is_available_today && date === todayIso();
+  const doctorAway = isAway(leaves, doctor, date);
 
   return (
     <Dialog
       open
       title={`Reschedule ${apt.booking_ref}`}
-      description={`${apt.patient_name} · now ${formatDay(apt.appointment_date)} at ${apt.time_slot} with ${apt.doctor_name}. The patient gets a WhatsApp message with the new time.`}
+      description={`${apt.patient_name} · now ${formatDay(apt.appointment_date)} at ${apt.time_slot} with ${apt.doctor_name}. The patient is told the new time on WhatsApp and email.`}
       onClose={onClose}
       onSubmit={async () => {
         if (!chosenSlot || doctorAway) return;
@@ -188,9 +188,9 @@ function RescheduleForm({ apt, onClose }: { apt: Appointment; onClose: () => voi
             <span className={ui.error}>No free slots on this day.</span>
           )}
         </Field>
-        {doctorAway && <p className={`${ui.error} ${ui.full}`}>{doc?.name} is absent today. Pick another doctor or date.</p>}
+        {doctorAway && <p className={`${ui.error} ${ui.full}`}>{doc?.name} is on leave on {formatDay(date)}. Pick another doctor or date.</p>}
         <Field label="Reason" full>
-          <input className={ui.input} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Shown to the patient" />
+          <input className={ui.input} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For the hospital’s records" />
         </Field>
       </div>
     </Dialog>
@@ -206,7 +206,7 @@ export function CancelDialog({ appointment, onClose }: { appointment: Appointmen
     <Dialog
       open={!!appointment}
       title={appointment ? `Cancel ${appointment.booking_ref}?` : ''}
-      description={appointment ? `${appointment.patient_name} · ${formatDay(appointment.appointment_date)} at ${appointment.time_slot}. The patient gets a WhatsApp message.` : undefined}
+      description={appointment ? `${appointment.patient_name} · ${formatDay(appointment.appointment_date)} at ${appointment.time_slot}. The patient is told on WhatsApp and email.` : undefined}
       onClose={onClose}
       onSubmit={async () => {
         if (appointment) await cancelAppointment(appointment.id, reason.trim());
@@ -223,34 +223,34 @@ export function CancelDialog({ appointment, onClose }: { appointment: Appointmen
         </>
       }
     >
-      <Field label="Note for the patient">
+      <Field label="Reason, for the hospital’s records">
         <textarea className={ui.textarea} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
     </Dialog>
   );
 }
 
-/* ---------- WhatsApp message ---------- */
+/* ---------- Message ---------- */
 
 export function MessageDialog({ appointment, onClose }: { appointment: Appointment | null; onClose: () => void }) {
   return appointment ? <MessageForm apt={appointment} onClose={onClose} /> : null;
 }
 
 function MessageForm({ apt, onClose }: { apt: Appointment; onClose: () => void }) {
-  const { sendWhatsAppNotification } = useHospital();
-  const first = apt.patient_name.split(' ')[0];
+  const { patients, sendMessage } = useHospital();
+  const email = patients.find((p) => p.id === apt.patient_id)?.email;
   const [text, setText] = useState(
-    `Dear ${first} ji, your appointment ${apt.booking_ref} with ${apt.doctor_name} is on ${formatDay(apt.appointment_date)} at ${apt.time_slot} at Maya Hospital. Please arrive 15 minutes early.`,
+    `Your appointment ${apt.booking_ref} with ${apt.doctor_name} is on ${formatDay(apt.appointment_date)} at ${apt.time_slot}. Please arrive 15 minutes early.`,
   );
   return (
     <Dialog
       open
-      title="Send appointment update"
-      description={`WhatsApp to ${apt.patient_name} · ${apt.patient_phone}`}
+      title="Send message"
+      description={`To ${apt.patient_name} · ${apt.patient_phone}${email ? ` · ${email}` : ''}`}
       onClose={onClose}
       onSubmit={async () => {
         if (!text.trim()) return;
-        await sendWhatsAppNotification(apt.patient_name, apt.patient_phone, 'appointment_confirmation', text.trim());
+        await sendMessage(apt.patient_id, text.trim(), apt.id);
         onClose();
       }}
       footer={
@@ -265,7 +265,7 @@ function MessageForm({ apt, onClose }: { apt: Appointment; onClose: () => void }
       }
     >
       <Field label="Message">
-        <textarea className={ui.textarea} rows={5} value={text} onChange={(e) => setText(e.target.value)} />
+        <textarea className={ui.textarea} rows={5} maxLength={600} value={text} onChange={(e) => setText(e.target.value)} />
       </Field>
     </Dialog>
   );
@@ -274,16 +274,16 @@ function MessageForm({ apt, onClose }: { apt: Appointment; onClose: () => void }
 /* ---------- Bookings hit by a doctor's absence ---------- */
 
 export function ImpactedDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { appointments, doctors } = useHospital();
+  const { appointments, leaves } = useHospital();
   const [moving, setMoving] = useState<Appointment | null>(null);
-  const list = useMemo(() => impactedBookings(appointments, doctors, todayIso()), [appointments, doctors]);
+  const list = useMemo(() => impactedBookings(appointments, leaves, todayIso()), [appointments, leaves]);
 
   return (
     <>
       <Dialog
         open={open && !moving}
         title="Reschedule patients"
-        description="These bookings are with a doctor who is absent today. Move each one to another doctor or day."
+        description="These bookings are with a doctor who is on leave that day. Move each one to another doctor or day."
         onClose={onClose}
         wide
         footer={
@@ -298,7 +298,7 @@ export function ImpactedDialog({ open, onClose }: { open: boolean; onClose: () =
           <table className={ui.table}>
             <thead>
               <tr>
-                <th style={{ width: 110 }}>Time</th>
+                <th style={{ width: 130 }}>Time</th>
                 <th>Patient</th>
                 <th>Doctor</th>
                 <th style={{ width: 170 }} aria-label="Actions" />
@@ -307,8 +307,11 @@ export function ImpactedDialog({ open, onClose }: { open: boolean; onClose: () =
             <tbody>
               {list.map((a) => (
                 <tr key={a.id}>
-                  <td data-label="Time" className={ui.strong}>
-                    {a.time_slot}
+                  <td data-label="Time">
+                    <span>
+                      <span className={ui.strong}>{a.time_slot}</span>
+                      <span className={ui.altMuted}>{formatDay(a.appointment_date)}</span>
+                    </span>
                   </td>
                   <td data-main>
                     <span className={ui.primaryText}>{a.patient_name}</span>
